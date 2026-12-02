@@ -87,18 +87,33 @@ namespace MonsterMindClone
         }
 
         static string PathOnDisk { get { return Path.Combine(Application.persistentDataPath, "monstermind_save.json"); } }
+        const string PrefsKey = "monstermind_save";
+
+        // In a web build (GitHub Pages etc.) the save goes into PlayerPrefs, which Unity keeps in the browser's
+        // own storage (IndexedDB) for that site, so progress survives closing the tab. Clearing the site's
+        // data in the browser wipes it. Desktop/editor builds keep using the JSON file as before.
+        static bool UsePrefs { get { return Application.platform == RuntimePlatform.WebGLPlayer; } }
 
         public void Save()
         {
             lastSaveTicks = DateTime.UtcNow.Ticks;
-            File.WriteAllText(PathOnDisk, JsonUtility.ToJson(this, true));
+            if (UsePrefs)
+            {
+                PlayerPrefs.SetString(PrefsKey, JsonUtility.ToJson(this, false));
+                PlayerPrefs.Save();   // flush to browser storage now
+            }
+            else File.WriteAllText(PathOnDisk, JsonUtility.ToJson(this, true));
         }
 
         public static PlayerState Load()
         {
             try
             {
-                if (File.Exists(PathOnDisk))
+                if (UsePrefs)
+                {
+                    if (PlayerPrefs.HasKey(PrefsKey)) return JsonUtility.FromJson<PlayerState>(PlayerPrefs.GetString(PrefsKey));
+                }
+                else if (File.Exists(PathOnDisk))
                     return JsonUtility.FromJson<PlayerState>(File.ReadAllText(PathOnDisk));
             }
             catch (Exception e) { Debug.LogWarning("Save load failed, starting fresh: " + e.Message); }
@@ -107,7 +122,8 @@ namespace MonsterMindClone
 
         public static void Delete()
         {
-            if (File.Exists(PathOnDisk)) File.Delete(PathOnDisk);
+            if (UsePrefs) { PlayerPrefs.DeleteKey(PrefsKey); PlayerPrefs.Save(); }
+            else if (File.Exists(PathOnDisk)) File.Delete(PathOnDisk);
         }
 
         /// <summary>Seconds since last save (for offline income/build progress), capped at 24h.</summary>

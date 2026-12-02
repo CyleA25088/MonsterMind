@@ -146,7 +146,7 @@ namespace MonsterMindClone
             if (mode == GameMode.Home) UpdateRaids();
 
             autosave -= Time.unscaledDeltaTime;
-            if (autosave <= 0f) { autosave = 30f; if (mode == GameMode.Home && !raidActive && !Tutorial.Active) Save(); }
+            if (autosave <= 0f) { autosave = Application.platform == RuntimePlatform.WebGLPlayer ? 10f : 30f; if (mode == GameMode.Home && !raidActive && !Tutorial.Active) Save(); }
         }
 
         // ---------- Economy ----------

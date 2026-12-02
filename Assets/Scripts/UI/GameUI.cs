@@ -547,7 +547,7 @@ namespace MonsterMindClone
             Box(tv, new Color(0, 0, 0, 0), teal, 2.5f, 4);
             DrawIcon("expand", new Rect(tv.x + 11, tv.y + 6, 18, 18), teal);
             if (Hover(tv)) Tip(new Rect(r.x - 110, tv.y, 104, 24), "Full screen");
-            if (Click(tv, "menu:fullscreen")) Screen.fullScreen = !Screen.fullScreen;
+            if (Click(tv, "menu:fullscreen")) ToggleFullscreen();
 
             // test tools
             var dev = new Rect(r.x + 18, r.y + 230, 20, 20);
@@ -1068,6 +1068,19 @@ namespace MonsterMindClone
             // in the tutorial the free house is already in your inventory: just place it
             if (Tutorial.Active && gm.state.GetItem(d.id) > 0) { gm.build.BeginPlace(d, bucks); return; }
             if (gm.BuyBuilding(d, bucks)) gm.build.BeginPlace(d, bucks);
+        }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [System.Runtime.InteropServices.DllImport("__Internal")] static extern void MM_ToggleFullscreen();
+#endif
+        /// <summary>In a web build, full screen goes through Plugins/WebGL/MonsterMindFullscreen.jslib (browsers are fussy).</summary>
+        static void ToggleFullscreen()
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            MM_ToggleFullscreen();
+#else
+            Screen.fullScreen = !Screen.fullScreen;
+#endif
         }
 
         bool MonsterCard(Rect r, MonsterDef m, int k)
