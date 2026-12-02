@@ -140,7 +140,7 @@ namespace MonsterMindClone
                             if (gm.CanExpandLand) gm.ui.AskExpand(world); else gm.Toast("Your town can't grow any bigger!");
                             break;
                         }
-                        var b = home.At(c.x, c.y);
+                        var b = home.TankAt(c.x, c.y) ?? home.At(c.x, c.y);   // a tank parked on a road gets picked first
                         if (Tutorial.Restricting && (b == null || !Tutorial.AllowSelect(b))) { Tutorial.Whoa(); break; }
                         if (b != null && b.IncomeReady) { gm.Collect(b); gm.selected = null; }
                         else gm.selected = (gm.selected == b) ? null : b;   // roads, walls and buildings all get the move / repair / demolish menu; click again to close

@@ -255,8 +255,22 @@ namespace MonsterMindClone
             home.Remove(b);
         }
 
+        /// <summary>Your town is under attack right now (a raid, or enemy monsters loose at home): no repairs until it's over.</summary>
+        public bool UnderAttack
+        {
+            get
+            {
+                if (raidActive) return true;
+                if (mode != GameMode.Home) return false;
+                foreach (var m in monsters) if (m != null && !m.Dead && !m.playerOwned) return true;
+                return false;
+            }
+        }
+
         public void Repair(Building b)
         {
+            if (UnderAttack && !Tutorial.Active) { Toast("Can't repair while your town is under attack!"); return; }
+            if (b.def.mobile) { Toast("Tanks can't be repaired."); return; }
             int cost = Tutorial.Active ? 0 : b.RepairCost;   // repairs are free during the tutorial
             if (!b.IsDamaged) return;
             if (state.coins < cost) { Toast("Not enough Monsterbucks to repair."); return; }
@@ -270,18 +284,19 @@ namespace MonsterMindClone
         public int RepairAllCost()
         {
             int c = 0;
-            foreach (var b in home.buildings) c += b.RepairCost;
+            foreach (var b in home.buildings) if (!b.def.mobile) c += b.RepairCost;
             return c;
         }
 
         public void RepairAll()
         {
+            if (UnderAttack && !Tutorial.Active) { Toast("Can't repair while your town is under attack!"); return; }
             int cost = RepairAllCost();
             if (cost == 0) return;
             if (state.coins < cost) { Toast("Not enough Monsterbucks to repair everything (" + cost + ")."); return; }
             state.coins -= cost;
             int xp = 0;
-            foreach (var b in home.buildings) if (b.IsDamaged) { xp += b.RepairXp; b.Repair(); }
+            foreach (var b in home.buildings) if (b.IsDamaged && !b.def.mobile) { xp += b.RepairXp; b.Repair(); }   // tanks can't be repaired
             AddXp(xp);
             Toast("City repaired! +" + xp + " XP");
         }
@@ -614,6 +629,8 @@ namespace MonsterMindClone
         {
             monsters.Remove(m);
             if (!m.playerOwned && raidActive) raidKills++;
+            // every monster that dies - yours or theirs - drops XP (tougher monsters give more)
+            Drop(m.transform.position + Vector3.up * 0.8f, Pickup.Xp, Mathf.Max(1, 1 + m.def.maxHp / 30), null);
         }
 
         // ---------- Save ----------

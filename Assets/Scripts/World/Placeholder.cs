@@ -838,6 +838,20 @@ namespace MonsterMindClone
 
         static void Defense(Transform t, BuildingDef d)
         {
+            if (d.airOnly) // Air Mine: a spiked mine floating on a tether above a little ground anchor
+            {
+                Prim(PrimitiveType.Cylinder, t, new Vector3(0, 0.03f, 0), new Vector3(0.22f, 0.03f, 0.22f), Steel, "Anchor");
+                Box(t, 0, 0.42f, 0, 0.015f, 0.8f, 0.015f, new Color(0.75f, 0.75f, 0.72f), "Tether");
+                Prim(PrimitiveType.Sphere, t, new Vector3(0, 0.9f, 0), Vector3.one * 0.3f, new Color(0.16f, 0.17f, 0.19f), "Mine");
+                for (int i = 0; i < 8; i++)
+                {
+                    var dir = Quaternion.Euler((i % 2 == 0 ? 35f : -35f), i * 45f, 0) * Vector3.forward;
+                    var spike = Prim(PrimitiveType.Cylinder, t, new Vector3(0, 0.9f, 0) + dir * 0.17f, new Vector3(0.03f, 0.06f, 0.03f), Steel, "Spike");
+                    spike.transform.localRotation = Quaternion.FromToRotation(Vector3.up, dir);
+                }
+                Prim(PrimitiveType.Sphere, t, new Vector3(0, 1.07f, 0), Vector3.one * 0.07f, new Color(1f, 0.25f, 0.2f), "Light");
+                return;
+            }
             if (d.trap) // Basic Bomb
             {
                 Prim(PrimitiveType.Sphere, t, new Vector3(0, 0.18f, 0), Vector3.one * 0.34f, new Color(0.12f, 0.12f, 0.12f), "Bomb");
@@ -846,7 +860,7 @@ namespace MonsterMindClone
                 Prim(PrimitiveType.Sphere, t, new Vector3(0.05f, 0.52f, 0), Vector3.one * 0.06f, new Color(1f, 0.6f, 0.1f), "Spark");
                 return;
             }
-            if (d.mobile) { TankModel(t); return; }
+            if (d.mobile) { TankModel(t, d.id == "missile_tank"); return; }
             if (d.id == "missile_silo") { MissileSilo(t); return; }
             if (d.manual) // B1 missile standing in a launch pit
             {
@@ -955,7 +969,7 @@ namespace MonsterMindClone
         }
 
         /// <summary>Tank: olive hull on two treads with road wheels, and a turret (named "Turret") that swings to aim.</summary>
-        static void TankModel(Transform t)
+        static void TankModel(Transform t, bool missiles = false)
         {
             Color hull = new Color(0.36f, 0.42f, 0.23f), dark = new Color(0.26f, 0.3f, 0.17f);
             Box(t, 0, 0.13f, 0, 0.42f, 0.14f, 0.62f, hull, "Hull");
@@ -976,6 +990,19 @@ namespace MonsterMindClone
             turret.localPosition = new Vector3(0, 0.27f, -0.03f);
             Prim(PrimitiveType.Cylinder, turret, Vector3.zero, new Vector3(0.3f, 0.06f, 0.3f), hull, "TurretBase");
             Box(turret, 0, 0.06f, 0, 0.24f, 0.08f, 0.26f, hull, "TurretTop");
+            if (missiles)
+            {
+                // a boxy launcher with two rows of rocket tubes instead of a gun
+                var pod = Box(turret, 0, 0.14f, 0.04f, 0.3f, 0.18f, 0.32f, dark, "Pod");
+                pod.transform.localRotation = Quaternion.Euler(-15, 0, 0);
+                for (int r = 0; r < 2; r++)
+                    for (int c = 0; c < 3; c++)
+                    {
+                        var tube = Prim(PrimitiveType.Cylinder, pod.transform, new Vector3(-0.3f + c * 0.3f, -0.22f + r * 0.44f, 0.5f), new Vector3(0.22f, 0.04f, 0.22f), new Color(0.08f, 0.08f, 0.08f), "Tube");
+                        tube.transform.localRotation = Quaternion.Euler(90, 0, 0);
+                    }
+                return;
+            }
             Prim(PrimitiveType.Cylinder, turret, new Vector3(-0.07f, 0.11f, -0.05f), new Vector3(0.08f, 0.02f, 0.08f), dark, "Hatch");
             var barrel = Prim(PrimitiveType.Cylinder, turret, new Vector3(0, 0.05f, 0.3f), new Vector3(0.05f, 0.2f, 0.05f), Steel, "Barrel");
             barrel.transform.localRotation = Quaternion.Euler(90, 0, 0);

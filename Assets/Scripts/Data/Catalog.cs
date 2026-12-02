@@ -28,7 +28,8 @@ namespace MonsterMindClone
         public float reload;
         public bool manual;             // e.g. B1 Missile: you pick the target
         public bool trap;               // e.g. Basic Bomb: explodes when a monster steps close
-        public bool mobile;             // Tank: drives around town on its own (bought from the bombs tab)
+        public bool mobile;
+        public bool airOnly;            // Air Mine: only flying monsters set it off (and only they get hurt)             // Tank: drives around town on its own (bought from the bombs tab)
         public bool wall;               // sandbag wall: blocks walking monsters (they must smash it), flyers pass over
         public bool rewardOnly;         // can't be bought: only earned (collections), shown in the tray when you own one
         public float splashRadius;
@@ -264,10 +265,17 @@ namespace MonsterMindClone
             Add(new BuildingDef { id = "basic_bomb", name = "Basic Bomb", desc = "Instant exploding damage to a monster.",
                 category = BuildingCategory.Defense, costCoins = 500, costBucks = 2, maxHp = 1, buildSeconds = 0, trap = true,
                 damage = 400, range = 0.6f, splashRadius = 1.6f /* EST */, unlockLevel = 1, color = C("#222222"), height = 0.3f });
-            Add(new BuildingDef { id = "tank", name = "Tank", desc = "Rolls around town on its own and shoots any monster in reach.",
-                category = BuildingCategory.Defense, costCoins = 3000 /* EST */, costBucks = 15 /* EST */, maxHp = 350 /* EST */, buildSeconds = 0,
-                mobile = true, damage = 8 /* EST */, reload = 0.8f /* EST */, range = 3.5f /* EST */, shot = "shell", unlockLevel = 3 /* EST */,
+            Add(new BuildingDef { id = "tank", name = "Tank", desc = "Will move and attack monsters. Cannot be repaired.",
+                category = BuildingCategory.Defense, costCoins = 2000, costBucks = 8, maxHp = 600, buildSeconds = 0,
+                mobile = true, damage = 2, reload = 1f, range = 3.5f /* EST */, shot = "shell", unlockLevel = 3 /* EST */,
                 color = C("#5c6b3a"), height = 0.45f });
+            Add(new BuildingDef { id = "missile_tank", name = "Missile Tank", desc = "Moves and attacks monsters. Cannot be repaired.",
+                category = BuildingCategory.Defense, costCoins = 6000 /* EST */, costBucks = 25 /* EST */, maxHp = 1100, buildSeconds = 0,
+                mobile = true, damage = 6, reload = 2f, range = 5f /* EST */, shot = "rocket", unlockLevel = 10 /* EST */,
+                color = C("#4b5a45"), height = 0.5f });
+            Add(new BuildingDef { id = "air_mine", name = "Air Mine", desc = "Explodes when flying monsters touch it.",
+                category = BuildingCategory.Defense, costCoins = 1500 /* EST */, costBucks = 6 /* EST */, maxHp = 1, buildSeconds = 0, trap = true, airOnly = true,
+                damage = 450, range = 0.6f, splashRadius = 1.6f /* EST */, unlockLevel = 12, color = C("#2a2a2e"), height = 0.9f });
             Add(new BuildingDef { id = "b1_missile", name = "B1 Missile", desc = "Manual Launch. You choose the target.",
                 category = BuildingCategory.Defense, costCoins = 2500, costBucks = 19, maxHp = 600, popDelta = -14, buildSeconds = 1200,
                 manual = true, damage = 120, reload = 45f, splashRadius = 1.5f /* EST */, range = 99f, unlockLevel = 2,

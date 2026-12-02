@@ -100,8 +100,30 @@ namespace MonsterMindClone
             return new Vector2Int(Mathf.FloorToInt(l.x), Mathf.FloorToInt(l.z));
         }
 
+        // ---------- tanks ----------
+        // Tanks drive over roads, so they don't take a slot in the cell grid; they live in this list instead and
+        // simply block other tanks (and new buildings) from their cell.
+        public readonly List<Building> tanks = new List<Building>();
+
+        public Building TankAt(int x, int z, Building ignore = null)
+        {
+            foreach (var t in tanks) if (t != ignore && t.x == x && t.z == z) return t;
+            return null;
+        }
+
+        /// <summary>Can a tank be on / drive into this cell? Empty ground or road, inside your land, no other tank.</summary>
+        public bool Drivable(int x, int z, Building self = null)
+        {
+            if (!InBounds(x, z)) return false;
+            if (isHome && !InArea(x, z)) return false;
+            var b = cells[x, z];
+            if (b != null && b.def.category != BuildingCategory.Road) return false;
+            return TankAt(x, z, self) == null;
+        }
+
         public bool CanPlace(BuildingDef d, int x, int z, Building ignore = null)
         {
+            if (d.mobile) return Drivable(x, z, ignore);
             for (int i = 0; i < d.sizeX; i++)
                 for (int j = 0; j < d.sizeZ; j++)
                 {
@@ -109,6 +131,7 @@ namespace MonsterMindClone
                     if (isHome && !InArea(x + i, z + j)) return false;   // outside the land you own
                     var b = cells[x + i, z + j];
                     if (b != null && b != ignore) return false;
+                    if (d.category != BuildingCategory.Road && TankAt(x + i, z + j, ignore) != null) return false;   // can't build on a tank (roads can go under one)
                 }
             return true;
         }
@@ -120,9 +143,11 @@ namespace MonsterMindClone
             go.transform.SetParent(root.transform, false);
             var b = go.AddComponent<Building>();
             b.Init(this, d, x, z, instant);
-            for (int i = 0; i < d.sizeX; i++)
-                for (int j = 0; j < d.sizeZ; j++)
-                    cells[x + i, z + j] = b;
+            if (d.mobile) tanks.Add(b);
+            else
+                for (int i = 0; i < d.sizeX; i++)
+                    for (int j = 0; j < d.sizeZ; j++)
+                        cells[x + i, z + j] = b;
             buildings.Add(b);
             if (d.id == "town_hall") townHall = b;
             RecomputeRoads();
@@ -135,6 +160,7 @@ namespace MonsterMindClone
                 for (int j = 0; j < b.def.sizeZ; j++)
                     if (InBounds(b.x + i, b.z + j) && cells[b.x + i, b.z + j] == b) cells[b.x + i, b.z + j] = null;
             buildings.Remove(b);
+            tanks.Remove(b);
             if (b == townHall) townHall = null;
             Object.Destroy(b.gameObject);
             RecomputeRoads();
@@ -143,6 +169,7 @@ namespace MonsterMindClone
         /// <summary>Moves a building's grid claim only (no snapping, no road recompute) - used by tanks driving cell to cell.</summary>
         public void Relocate(Building b, int nx, int nz)
         {
+            if (b.def.mobile) { b.x = nx; b.z = nz; return; }
             for (int i = 0; i < b.def.sizeX; i++)
                 for (int j = 0; j < b.def.sizeZ; j++)
                     if (InBounds(b.x + i, b.z + j) && cells[b.x + i, b.z + j] == b) cells[b.x + i, b.z + j] = null;
@@ -154,6 +181,7 @@ namespace MonsterMindClone
 
         public void Move(Building b, int nx, int nz)
         {
+            if (b.def.mobile) { b.x = nx; b.z = nz; b.transform.position = CellToWorld(nx, nz, b.def); return; }
             for (int i = 0; i < b.def.sizeX; i++)
                 for (int j = 0; j < b.def.sizeZ; j++)
                     cells[b.x + i, b.z + j] = null;

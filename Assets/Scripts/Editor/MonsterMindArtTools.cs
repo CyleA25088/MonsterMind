@@ -169,6 +169,32 @@ namespace MonsterMindClone.EditorTools
             sv.Repaint();
         }
 
+        /// <summary>
+        /// Removes every prefab in Resources/MonsterMindArt (buildings, monsters, stages, road/wall pieces), so the
+        /// game goes back to the code-built models. They go to the Recycle Bin, so they can be restored.
+        /// Other files in the folder (your images, the shared Materials/Meshes) are left alone.
+        /// </summary>
+        [MenuItem("MonsterMind/Delete All Editable Prefabs...")]
+        static void DeleteAllPrefabs()
+        {
+            if (Application.isPlaying) { EditorUtility.DisplayDialog("MonsterMind", "Stop Play mode first.", "OK"); return; }
+            var guids = AssetDatabase.FindAssets("t:Prefab", new[] { Root });
+            var paths = new System.Collections.Generic.List<string>();
+            foreach (var g in guids)
+            {
+                string p = AssetDatabase.GUIDToAssetPath(g);
+                if (p.EndsWith(".prefab")) paths.Add(p);
+            }
+            if (paths.Count == 0) { EditorUtility.DisplayDialog("MonsterMind", "There are no prefabs in " + Root + ".", "OK"); return; }
+            if (!EditorUtility.DisplayDialog("Delete " + paths.Count + " prefabs?",
+                "This moves all " + paths.Count + " prefabs in " + Root + " to the Recycle Bin. The game will go back to the code-built models.\n\nYour other files there (images, Materials, Meshes) are kept.",
+                "Delete them", "Cancel")) return;
+            var failed = new System.Collections.Generic.List<string>();
+            AssetDatabase.MoveAssetsToTrash(paths.ToArray(), failed);
+            AssetDatabase.Refresh();
+            EditorUtility.DisplayDialog("MonsterMind", (paths.Count - failed.Count) + " prefabs moved to the Recycle Bin." + (failed.Count > 0 ? "\n" + failed.Count + " couldn't be removed." : ""), "OK");
+        }
+
         [MenuItem("MonsterMind/Open Art Folder")]
         static void OpenFolder()
         {

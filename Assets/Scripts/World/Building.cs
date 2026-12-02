@@ -153,8 +153,9 @@ namespace MonsterMindClone
         }
 
         // ---------- tank driving ----------
-        // Drives cell to cell in the four compass directions. At each cell it may roll on, or slowly turn 90 degrees
-        // left or right first. It only enters empty cells (inside your land), claiming the next cell before it moves.
+        // Sits still until monsters show up, then path-finds over empty ground and roads (compass directions only,
+        // slow 90-degree turns) to the nearest spot where the monster is in range - or as close as it can get if
+        // it's boxed in - and shoots from there.
         enum DriveState { Pause, Turn, Roll }
         DriveState driveState = DriveState.Pause;
         float driveTimer = 1f, yaw, targetYaw;
@@ -164,11 +165,52 @@ namespace MonsterMindClone
 
         static float YawOf(Vector2Int h) { return Mathf.Atan2(h.x, h.y) * Mathf.Rad2Deg; }
 
-        bool FreeCell(Vector2Int c)
+        bool FreeCell(Vector2Int c) { return town.Drivable(c.x, c.y, this); }
+
+        static readonly Vector2Int[] Compass = { new Vector2Int(0, 1), new Vector2Int(1, 0), new Vector2Int(0, -1), new Vector2Int(-1, 0) };
+
+        /// <summary>
+        /// Breadth-first search over every cell the tank can reach (ground and roads). Goal: the nearest reachable cell
+        /// from which the monster is in range; if none, the reachable cell closest to the monster. Returns the first
+        /// step of the route, or false if the tank is already standing on the best spot (stuck as close as it gets).
+        /// </summary>
+        bool NextStepTowards(Vector3 worldTarget, out Vector2Int step)
         {
-            if (!town.InBounds(c.x, c.y)) return false;
-            if (town.isHome && !town.InArea(c.x, c.y)) return false;
-            return town.At(c.x, c.y) == null;
+            step = Vector2Int.zero;
+            int n = town.size;
+            var cameFrom = new Vector2Int[n, n];
+            var seen = new bool[n, n];
+            var queue = new Queue<Vector2Int>();
+            var start = new Vector2Int(x, z);
+            seen[start.x, start.y] = true;
+            queue.Enqueue(start);
+            Vector3 origin = town.root.transform.position;
+            Vector2 tgt = new Vector2(worldTarget.x - origin.x, worldTarget.z - origin.z);
+            float reach = def.range * 0.8f;
+            Vector2Int goal = start, inRange = new Vector2Int(-1, -1);
+            float bestDist = Vector2.Distance(new Vector2(start.x + 0.5f, start.y + 0.5f), tgt);
+            while (queue.Count > 0)
+            {
+                var c = queue.Dequeue();
+                float d = Vector2.Distance(new Vector2(c.x + 0.5f, c.y + 0.5f), tgt);
+                if (d <= reach) { inRange = c; break; }            // BFS order = fewest moves
+                if (d < bestDist - 0.01f) { bestDist = d; goal = c; }
+                foreach (var dir in Compass)
+                {
+                    var nb = c + dir;
+                    if (!town.InBounds(nb.x, nb.y) || seen[nb.x, nb.y] || !FreeCell(nb)) continue;
+                    seen[nb.x, nb.y] = true;
+                    cameFrom[nb.x, nb.y] = c;
+                    queue.Enqueue(nb);
+                }
+            }
+            if (inRange.x >= 0) goal = inRange;
+            if (goal == start) return false;
+            // walk back from the goal to find the first step
+            var cur = goal;
+            while (cameFrom[cur.x, cur.y] != start) cur = cameFrom[cur.x, cur.y];
+            step = cur - start;
+            return true;
         }
 
         void Drive()
@@ -177,23 +219,30 @@ namespace MonsterMindClone
             switch (driveState)
             {
                 case DriveState.Pause:
+                {
                     driveTimer -= Time.deltaTime;
                     if (driveTimer > 0f) break;
-                    var here = new Vector2Int(x, z);
-                    var left = new Vector2Int(-heading.y, heading.x);
-                    var right = new Vector2Int(heading.y, -heading.x);
-                    bool aheadFree = FreeCell(here + heading);
-                    if (aheadFree && Random.value < 0.7f) { StartRoll(); break; }
-                    // turn: prefer a side that's open, otherwise any side (it'll try again next pause)
-                    var options = new List<Vector2Int>();
-                    if (FreeCell(here + left)) options.Add(left);
-                    if (FreeCell(here + right)) options.Add(right);
-                    if (options.Count == 0) { options.Add(left); options.Add(right); }
-                    if (aheadFree && options.Count == 0) { StartRoll(); break; }
-                    heading = options[Random.Range(0, options.Count)];
+                    driveTimer = 0.25f;
+                    // no Town Hall (wrecked or missing): the tank stays parked where it is
+                    if (town.townHall == null || town.townHall.destroyed) break;
+                    // only moves to chase monsters: sit still if there are none
+                    Monster target = null;
+                    float best = float.MaxValue;
+                    foreach (var m in GameManager.I.monsters)
+                    {
+                        if (m == null || m.Dead) continue;
+                        float dist = Vector3.Distance(Flat(m.transform.position), Flat(Center));
+                        if (dist < best) { best = dist; target = m; }
+                    }
+                    if (target == null || best <= def.range * 0.8f) break;   // nothing to chase, or already in range
+                    Vector2Int step;
+                    if (!NextStepTowards(target.transform.position, out step)) break;   // already as close as it can get
+                    if (step == heading) { StartRoll(); break; }
+                    heading = step;                     // turn slowly to face the new direction, then roll
                     targetYaw = YawOf(heading);
                     driveState = DriveState.Turn;
                     break;
+                }
 
                 case DriveState.Turn:
                     yaw = Mathf.MoveTowardsAngle(yaw, targetYaw, TurnSpeed * Time.deltaTime);
@@ -211,7 +260,7 @@ namespace MonsterMindClone
                     {
                         transform.position = rollTo;
                         driveState = DriveState.Pause;
-                        driveTimer = Random.value < 0.3f ? Random.Range(0.8f, 2f) : 0.05f;
+                        driveTimer = 0.05f;
                     }
                     break;
             }
@@ -280,12 +329,12 @@ namespace MonsterMindClone
         {
             bool trigger = false;
             foreach (var m in gm.monsters)
-                if (m != null && !m.Dead && DistanceFrom(m.transform.position) <= def.range) { trigger = true; break; }
+                if (m != null && !m.Dead && (!def.airOnly || m.def.flying) && DistanceFrom(m.transform.position) <= def.range) { trigger = true; break; }
             if (!trigger) return;
 
-            Explosion.Spawn(Center, def.splashRadius);
+            Explosion.Spawn(Center + (def.airOnly ? Vector3.up * 0.9f : Vector3.zero), def.splashRadius);
             foreach (var m in new List<Monster>(gm.monsters))
-                if (m != null && !m.Dead && Vector3.Distance(Flat(m.transform.position), Flat(Center)) <= def.splashRadius)
+                if (m != null && !m.Dead && (!def.airOnly || m.def.flying) && Vector3.Distance(Flat(m.transform.position), Flat(Center)) <= def.splashRadius)
                     m.TakeDamage(def.damage);
             if (gm.selected == this) gm.selected = null;
             town.Remove(this);

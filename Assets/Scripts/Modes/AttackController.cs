@@ -43,16 +43,6 @@ namespace MonsterMindClone
             selectedMonster = null;
             foreach (var m in gm.state.monsters) if (m.count > 0) { selectedMonster = m.id; break; }
 
-            // Thin green band around the outside of the town = where monsters can be released.
-            border = new GameObject("DeployBorder");
-            border.transform.SetParent(t.root.transform, false);
-            var c = new Color(0.45f, 0.95f, 0.6f);
-            float s = t.size, w = 0.25f;
-            Placeholder.Prim(PrimitiveType.Cube, border.transform, new Vector3(s / 2, 0.02f, -w / 2 - 0.1f), new Vector3(s, 0.03f, w), c);
-            Placeholder.Prim(PrimitiveType.Cube, border.transform, new Vector3(s / 2, 0.02f, s + w / 2 + 0.1f), new Vector3(s, 0.03f, w), c);
-            Placeholder.Prim(PrimitiveType.Cube, border.transform, new Vector3(-w / 2 - 0.1f, 0.02f, s / 2), new Vector3(w, 0.03f, s), c);
-            Placeholder.Prim(PrimitiveType.Cube, border.transform, new Vector3(s + w / 2 + 0.1f, 0.02f, s / 2), new Vector3(w, 0.03f, s), c);
-
             // Lane preview: a glowing see-through bar straight across town, with soft chevrons drifting along it.
             // Built pointing along local +Z; the whole thing is turned to face the lane direction.
             lane = new GameObject("LanePreview");

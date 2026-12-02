@@ -1,10 +1,10 @@
 {
-    "coins": 7000,
-    "bucks": 5,
-    "xp": 0,
-    "level": 1,
-    "raidTimer": 199.12193298339844,
-    "lastSaveTicks": 639318015218115624,
+    "coins": 575431,
+    "bucks": 11,
+    "xp": 270,
+    "level": 16,
+    "raidTimer": 281.7940673828125,
+    "lastSaveTicks": 639318044117250025,
     "buildings": [
         {
             "defId": "town_hall",
@@ -12,7 +12,7 @@
             "z": 13,
             "hp": 900,
             "buildRemaining": 0.0,
-            "incomeTimer": 300.0,
+            "incomeTimer": 173.41551208496094,
             "destroyed": false
         },
         {
@@ -210,7 +210,7 @@
             "z": 11,
             "hp": 110,
             "buildRemaining": 0.0,
-            "incomeTimer": 300.0,
+            "incomeTimer": 140.90565490722656,
             "destroyed": false
         },
         {
@@ -219,7 +219,7 @@
             "z": 18,
             "hp": 45,
             "buildRemaining": 0.0,
-            "incomeTimer": 120.0,
+            "incomeTimer": 80.46869659423828,
             "destroyed": false
         },
         {
@@ -228,7 +228,7 @@
             "z": 16,
             "hp": 65,
             "buildRemaining": 0.0,
-            "incomeTimer": 564.759033203125,
+            "incomeTimer": 5.29331111907959,
             "destroyed": false
         },
         {
@@ -266,13 +266,339 @@
             "buildRemaining": 0.0,
             "incomeTimer": 0.0,
             "destroyed": false
+        },
+        {
+            "defId": "missile_tank",
+            "x": 23,
+            "z": 19,
+            "hp": 1100,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "air_mine",
+            "x": 11,
+            "z": 13,
+            "hp": 1,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "tank",
+            "x": 24,
+            "z": 17,
+            "hp": 600,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "microwave_gun",
+            "x": 13,
+            "z": 9,
+            "hp": 450,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "picket_house",
+            "x": 15,
+            "z": 12,
+            "hp": 300,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "suburban_home",
+            "x": 15,
+            "z": 10,
+            "hp": 360,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "sandbag_wall",
+            "x": 9,
+            "z": 15,
+            "hp": 500,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "sandbag_wall",
+            "x": 9,
+            "z": 14,
+            "hp": 500,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "sandbag_wall",
+            "x": 9,
+            "z": 13,
+            "hp": 500,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "sandbag_wall",
+            "x": 9,
+            "z": 12,
+            "hp": 500,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "sandbag_wall",
+            "x": 8,
+            "z": 12,
+            "hp": 500,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "sandbag_wall",
+            "x": 7,
+            "z": 12,
+            "hp": 500,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "sandbag_wall",
+            "x": 7,
+            "z": 13,
+            "hp": 500,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "sandbag_wall",
+            "x": 7,
+            "z": 14,
+            "hp": 500,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "sandbag_wall",
+            "x": 8,
+            "z": 14,
+            "hp": 500,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "sandbag_wall",
+            "x": 8,
+            "z": 11,
+            "hp": 500,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "sandbag_wall",
+            "x": 8,
+            "z": 10,
+            "hp": 500,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "sandbag_wall",
+            "x": 8,
+            "z": 9,
+            "hp": 500,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "sandbag_wall",
+            "x": 7,
+            "z": 9,
+            "hp": 500,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "sandbag_wall",
+            "x": 6,
+            "z": 9,
+            "hp": 500,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "sandbag_wall",
+            "x": 6,
+            "z": 8,
+            "hp": 500,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "sandbag_wall",
+            "x": 6,
+            "z": 7,
+            "hp": 500,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "sandbag_wall",
+            "x": 7,
+            "z": 7,
+            "hp": 500,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "sandbag_wall",
+            "x": 8,
+            "z": 7,
+            "hp": 500,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
+        },
+        {
+            "defId": "sandbag_wall",
+            "x": 9,
+            "z": 9,
+            "hp": 500,
+            "buildRemaining": 0.0,
+            "incomeTimer": 0.0,
+            "destroyed": false
         }
     ],
-    "monsters": [],
-    "beatenTowns": [],
-    "items": [],
-    "collectables": [],
-    "townName": "Blowout",
+    "monsters": [
+        {
+            "id": "ape",
+            "count": 12
+        },
+        {
+            "id": "destructoid",
+            "count": 7
+        },
+        {
+            "id": "zombie",
+            "count": 5
+        },
+        {
+            "id": "snail",
+            "count": 5
+        },
+        {
+            "id": "bird",
+            "count": 5
+        },
+        {
+            "id": "weeder",
+            "count": 5
+        },
+        {
+            "id": "worm",
+            "count": 5
+        },
+        {
+            "id": "lizartor",
+            "count": 5
+        },
+        {
+            "id": "ufo",
+            "count": 5
+        },
+        {
+            "id": "woman",
+            "count": 5
+        },
+        {
+            "id": "arachnoid",
+            "count": 5
+        },
+        {
+            "id": "pincertron",
+            "count": 5
+        }
+    ],
+    "beatenTowns": [
+        "mudtown"
+    ],
+    "items": [
+        {
+            "id": "missile_tank",
+            "count": 0
+        },
+        {
+            "id": "air_mine",
+            "count": 0
+        },
+        {
+            "id": "tank",
+            "count": 0
+        },
+        {
+            "id": "microwave_gun",
+            "count": 0
+        },
+        {
+            "id": "picket_house",
+            "count": 0
+        },
+        {
+            "id": "suburban_home",
+            "count": 0
+        },
+        {
+            "id": "humble_home",
+            "count": 1
+        },
+        {
+            "id": "sandbag_wall",
+            "count": 0
+        }
+    ],
+    "collectables": [
+        {
+            "id": "bmart_sign",
+            "count": 1
+        },
+        {
+            "id": "lemon",
+            "count": 1
+        },
+        {
+            "id": "tire",
+            "count": 1
+        },
+        {
+            "id": "shopping_bag",
+            "count": 1
+        }
+    ],
+    "townName": "HI",
     "tutorial": 2,
     "landExpansions": 0
 }

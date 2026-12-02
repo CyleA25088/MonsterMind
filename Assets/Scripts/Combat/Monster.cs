@@ -120,6 +120,7 @@ namespace MonsterMindClone
             {
                 var c = town.WorldToCell(p + dir * step);
                 var b = town.At(c.x, c.y);
+                if (b == null || !b.IsTargetable) b = town.TankAt(c.x, c.y);   // tanks sit on top of roads
                 if (b == null || !b.IsTargetable) continue;
                 if (b.def.wall && def.flying) continue;
                 return b;

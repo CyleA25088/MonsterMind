@@ -611,7 +611,7 @@ namespace MonsterMindClone
                 enter = () => { ShowGlobe = true; },
                 popup = surrounded,
                 say = "WE CAN'T LET HIM GET AWAY WITH THIS. LET'S GO TO THE MAP TO GET REVENGE!",
-                target = () => gm.mode == GameMode.Map ? "enter:mudtown" : "btn:globe",
+                target = () => gm.mode == GameMode.Map ? (gm.ui.MapPick == "mudtown" ? "enter:mudtown" : "map:town:mudtown") : "btn:globe",
                 done = () => gm.mode == GameMode.Attack,
                 update = () => { if (gm.mode == GameMode.Map && gm.state.GetMonster("ape") < 3) gm.state.AddMonster("ape", 3 - gm.state.GetMonster("ape")); },
             });

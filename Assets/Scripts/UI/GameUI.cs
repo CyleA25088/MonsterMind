@@ -929,6 +929,15 @@ namespace MonsterMindClone
                 if (add && d.rewardOnly && gm.state.GetItem(d.id) <= 0) add = false;
                 if (add) list.Add(d);
             }
+            if (tab == Tab.Bombs)
+            {
+                var border = new List<string> { "basic_bomb", "tank", "missile_tank", "air_mine" };
+                list.Sort((a, b) =>
+                {
+                    int ia = border.IndexOf(a.id), ib = border.IndexOf(b.id);
+                    return (ia < 0 ? 999 : ia).CompareTo(ib < 0 ? 999 : ib);
+                });
+            }
             if (tab == Tab.Defense)
             {
                 // same order as the original's defense tab; anything not listed goes at the end
@@ -1306,8 +1315,10 @@ namespace MonsterMindClone
                     case "move": icon = "mm-move"; label = "Move"; break;
                     case "repair":
                         icon = "wrench";
-                        enabled = b.IsDamaged;
-                        label = !enabled ? "Nothing to repair"
+                        enabled = b.IsDamaged && !b.def.mobile && (!gm.UnderAttack || Tutorial.Active);
+                        label = b.def.mobile ? "Tanks can't be repaired"
+                            : b.IsDamaged && !enabled ? "Can't repair during an attack"
+                            : !enabled ? "Nothing to repair"
                             : "Repair: " + (Tutorial.Active || b.RepairCost <= 0 ? "FREE" : "$" + b.RepairCost) + (b.RepairXp > 0 ? "  (+" + b.RepairXp + " XP)" : "");
                         break;
                     case "launch":
@@ -1502,52 +1513,281 @@ namespace MonsterMindClone
         }
 
         // ================================================================== world map
+        // ================================================================== world map
+        // An island ringed with clouds: grass, a lake, pine forests and snowy mountains, painted once into textures.
+        // Towns sit on the island as little clusters: locked ones wear a red lock, the next one to attack gets a
+        // bouncing arrow, beaten ones a green tick. Click a town for its card (objective, rewards, ENTER).
+        static Texture2D mapBg, treeTex, mountainTex, arrowTex;
+        string mapPick;   // town whose card is open
+        public string MapPick { get { return mapPick; } }
+
+        // town spots on the island, as fractions of the screen (first = the one the arrow points at)
+        static readonly Vector2[] MapSpots =
+        {
+            new Vector2(0.30f, 0.64f), new Vector2(0.36f, 0.30f), new Vector2(0.48f, 0.26f), new Vector2(0.42f, 0.44f),
+            new Vector2(0.56f, 0.36f), new Vector2(0.44f, 0.58f), new Vector2(0.66f, 0.52f), new Vector2(0.67f, 0.70f),
+        };
+
+        /// <summary>Signed distance-ish to the island's wobbly edge (negative = on land), in aspect-corrected units.</summary>
+        static float IslandD(float u, float v)
+        {
+            var p = new Vector2((u - 0.5f) * 16f / 9f, v - 0.5f);
+            float d = RBox(p, Vector2.zero, new Vector2(0.56f, 0.37f), 0.14f);
+            float a = Mathf.Atan2(p.y, p.x);
+            return d + 0.012f * Mathf.Sin(a * 7f) + 0.008f * Mathf.Sin(a * 13f + 1f);
+        }
+
+        static bool InLake(float u, float v)
+        {
+            float x = (u - 0.215f) / 0.045f, y = (v - 0.47f) / 0.2f;
+            return x * x + y * y < 1f;
+        }
+
+        static void EnsureMapArt()
+        {
+            if (mapBg != null) return;
+            const int MW = 640, MH = 360;
+            mapBg = new Texture2D(MW, MH, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, name = "mapBg" };
+            var px = new Color[MW * MH];
+            Color grass = Hex("8FA65A"), grass2 = Hex("9DB566"), dirt = Hex("7B6446"), rim = Hex("5E5A48");
+            Color water = Hex("8E9EA8"), water2 = Hex("A9B7BF"), cloud = Hex("F4F7F8"), cloudShade = Hex("BFD3DE"), sky = Hex("DCE8EE");
+            for (int j = 0; j < MH; j++)
+                for (int i = 0; i < MW; i++)
+                {
+                    float u = (i + 0.5f) / MW, v = 1f - (j + 0.5f) / MH;   // v = 0 at the top of the screen
+                    float d = IslandD(u, v);
+                    var p = new Vector2((u - 0.5f) * 16f / 9f, v - 0.5f);
+                    float a = Mathf.Atan2(p.y, p.x);
+                    float cloudEdge = 0.02f + 0.045f * (1f - Mathf.Abs(Mathf.Sin(a * 11f))) + 0.015f * Mathf.Sin(a * 5f + 2f);
+                    Color c;
+                    if (d > cloudEdge)
+                    {
+                        // puffy cloud ring, shaded blue on its inner side and in soft blotches; sky beyond
+                        float k = Mathf.Clamp01((d - cloudEdge) / 0.03f);
+                        float puff = 0.5f + 0.5f * Mathf.Sin(u * 70f) * Mathf.Sin(v * 55f + u * 9f);
+                        c = Color.Lerp(cloudShade, cloud, Mathf.Clamp01(k * 0.8f + puff * 0.35f));
+                        if (d > 0.3f) c = Color.Lerp(c, sky, Mathf.Clamp01((d - 0.3f) / 0.15f) * 0.5f);
+                    }
+                    else if (d > -0.006f) c = d > 0.004f ? rim : dirt;   // earthy shore under the clouds
+                    else
+                    {
+                        float patch = Mathf.PerlinNoise(u * 9f, v * 9f);
+                        c = Color.Lerp(grass, grass2, Mathf.SmoothStep(0.45f, 0.65f, patch));
+                        if (InLake(u, v)) c = Color.Lerp(water, water2, Mathf.PerlinNoise(u * 30f, v * 30f) * 0.6f);
+                    }
+                    px[j * MW + i] = c;
+                }
+            mapBg.SetPixels(px);
+            mapBg.Apply();
+
+            treeTex = Sprite(48, 64, q =>
+            {
+                Color acc = new Color(0, 0, 0, 0);
+                float px1 = 1f / 48f;
+                Color dk = Hex("3F4A1E"), md = Hex("5A6A27"), lt = Hex("7C8E36");
+                Over(ref acc, RBox(q, new Vector2(0, -0.42f), new Vector2(0.04f, 0.08f), 0.01f), Hex("4A3524"), px1);
+                for (int k = 0; k < 3; k++)
+                {
+                    float cy = -0.22f + k * 0.2f, w = 0.36f - k * 0.08f;
+                    float tri = Mathf.Max(q.y - (cy + 0.22f), Mathf.Abs(q.x) - (cy + 0.22f - q.y) * (w / 0.32f));
+                    tri = Mathf.Max(tri, cy - 0.08f - q.y);
+                    Over(ref acc, tri, k == 2 ? lt : md, px1);
+                    Over(ref acc, Mathf.Max(tri, q.x), dk * new Color(1, 1, 1, 0.55f), px1);   // shaded half
+                }
+                return acc;
+            });
+
+            mountainTex = Sprite(96, 80, q =>
+            {
+                Color acc = new Color(0, 0, 0, 0);
+                float px1 = 1f / 96f;
+                Color rock = Hex("8C7F8C"), rockD = Hex("6A5E6C"), snow = Hex("F1F0F4"), snowD = Hex("C9C8D6");
+                float tri = Mathf.Max(-0.42f - q.y, Mathf.Abs(q.x) * 1.25f + q.y - 0.4f);
+                Over(ref acc, tri, rock, px1);
+                Over(ref acc, Mathf.Max(tri, -q.x), rockD, px1);
+                float cap = Mathf.Max(tri, 0.12f + 0.04f * Mathf.Sin(q.x * 40f) - q.y);
+                Over(ref acc, cap, snow, px1);
+                Over(ref acc, Mathf.Max(cap, -q.x), snowD, px1);
+                return acc;
+            });
+
+            arrowTex = Sprite(128, 64, q =>
+            {
+                Color acc = new Color(0, 0, 0, 0);
+                float px1 = 1f / 128f;
+                // points left
+                float shaft = RBox(q, new Vector2(0.14f, 0), new Vector2(0.3f, 0.11f), 0.03f);
+                float head = Mathf.Max(Mathf.Max(-0.46f - q.x, q.x + 0.12f), Mathf.Abs(q.y) - (q.x + 0.46f) * 0.75f);
+                float d = Mathf.Min(shaft, head);
+                Over(ref acc, d - 0.03f, Hex("1E5E91"), px1);
+                Over(ref acc, d, Hex("3F95D8"), px1);
+                // white light-bulb dots running round the edge
+                if (d < -0.012f && d > -0.05f && Mathf.Sin(q.x * 70f) * Mathf.Sin(q.y * 70f + 1f) > 0.25f)
+                    Over(ref acc, -1f, Color.white, px1);
+                return acc;
+            });
+        }
+
+        /// <summary>Paints a small sprite from a shape function (q runs -0.5..0.5, y up).</summary>
+        static Texture2D Sprite(int w, int h, System.Func<Vector2, Color> paint)
+        {
+            var t = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var px = new Color[w * h];
+            for (int j = 0; j < h; j++)
+                for (int i = 0; i < w; i++)
+                    px[j * w + i] = paint(new Vector2((i + 0.5f) / w - 0.5f, ((j + 0.5f) / h - 0.5f) * h / w));
+            t.SetPixels(px);
+            t.Apply();
+            return t;
+        }
+
+        struct MapProp { public Vector2 at; public bool mountain; public float size; }
+        static List<MapProp> mapProps;
+
+        void BuildMapProps()
+        {
+            if (mapProps != null) return;
+            mapProps = new List<MapProp>();
+            var rnd = new System.Random(4242);
+            // mountains on the right and a pair at the bottom
+            var peaks = new[] { new Vector2(0.64f, 0.26f), new Vector2(0.70f, 0.31f), new Vector2(0.75f, 0.27f), new Vector2(0.68f, 0.40f),
+                                new Vector2(0.74f, 0.38f), new Vector2(0.71f, 0.47f), new Vector2(0.55f, 0.80f), new Vector2(0.60f, 0.77f) };
+            foreach (var pk in peaks) mapProps.Add(new MapProp { at = pk, mountain = true, size = 1f + (float)rnd.NextDouble() * 0.35f });
+            // pine forests, clustered, keeping clear of the lake, the peaks and the town spots
+            var clusters = new[] { new Vector2(0.27f, 0.25f), new Vector2(0.28f, 0.45f), new Vector2(0.52f, 0.62f), new Vector2(0.62f, 0.60f),
+                                   new Vector2(0.78f, 0.58f), new Vector2(0.47f, 0.80f), new Vector2(0.58f, 0.18f), new Vector2(0.77f, 0.75f) };
+            foreach (var cl in clusters)
+                for (int n = 0; n < 16; n++)
+                {
+                    var at = cl + new Vector2((float)(rnd.NextDouble() - 0.5) * 0.11f, (float)(rnd.NextDouble() - 0.5) * 0.14f);
+                    if (IslandD(at.x, at.y) > -0.03f || InLake(at.x, at.y)) continue;
+                    bool clear = true;
+                    foreach (var sp in MapSpots) if (Vector2.Distance(at, sp) < 0.07f) { clear = false; break; }
+                    foreach (var pk in peaks) if (Vector2.Distance(at, pk) < 0.05f) { clear = false; break; }
+                    if (clear) mapProps.Add(new MapProp { at = at, size = 0.8f + (float)rnd.NextDouble() * 0.4f });
+                }
+            mapProps.Sort((a, b) => a.at.y.CompareTo(b.at.y));   // back to front
+        }
+
         void DrawMap()
         {
-            var r = new Rect(W / 2 - 360, 56, 720, H - 76);
-            Fill(new Rect(r.x + 5, r.y + 5, r.width, r.height), new Color(0, 0, 0, 0.35f), 12);
-            Box(r, Paper, PanelEdge, 5, 12);
-            Block(r);
-            Fill(new Rect(r.x + 5, r.y + 5, r.width - 10, 40), Header, new Vector4(8, 8, 0, 0));
-            Text(new Rect(r.x + 20, r.y + 5, 400, 40), "WORLD MAP", 24, Color.white, TextAnchor.MiddleLeft, true, 1.2f);
-            if (SmallButton(new Rect(r.xMax - 100, r.y + 11, 86, 28), "HOME", MbFill, "map:home")) { gm.CloseMap(); return; }
-
-            float y = r.y + 56;
-            foreach (var t in Catalog.Towns)
+            EnsureMapArt();
+            BuildMapProps();
+            var full = new Rect(0, 0, W, H);
+            Block(full);
+            GUI.DrawTexture(full, mapBg, ScaleMode.StretchToFill);
+            foreach (var pr in mapProps)
             {
-                if (t.hidden) continue;
-                var c = new Rect(r.x + 16, y, r.width - 32, 118);
-                if (!string.IsNullOrEmpty(t.tagline))
-                    Text(new Rect(c.x + 12, c.y + 98, 460, 16), "\"" + t.tagline + "\"", 11, new Color(0.35f, 0.35f, 0.3f), TextAnchor.MiddleLeft);
-                Box(c, PanelFill, PanelEdge, 3, 8);
-                bool beaten = gm.state.beatenTowns.Contains(t.id);
-                Text(new Rect(c.x + 12, c.y + 6, 420, 26), t.name.ToUpper() + "   -   " + t.owner, 18, Ink, TextAnchor.MiddleLeft, true);
-                if (beaten) { DrawIcon("check", new Rect(c.x + 400, c.y + 9, 20, 20), Hex("3FA34D")); }
-                Text(new Rect(c.x + 12, c.y + 34, 440, 20), "OBJECTIVE: " + t.ObjectiveText.ToUpper(), 13, Header, TextAnchor.MiddleLeft, true);
-                DrawIcon("clock", new Rect(c.x + 12, c.y + 58, 14, 14), Ink);
-                Text(new Rect(c.x + 30, c.y + 55, 80, 20), Fmt(t.timeLimit), 13, Ink);
-                DrawIcon("coins", new Rect(c.x + 100, c.y + 58, 16, 14), Ink);
-                Text(new Rect(c.x + 120, c.y + 55, 120, 20), t.rewardCoins.ToString(), 13, Ink);
-                DrawIcon("flask", new Rect(c.x + 200, c.y + 57, 14, 16), Ink);
-                Text(new Rect(c.x + 218, c.y + 55, 80, 20), t.rewardXp + " XP", 13, Ink);
-                DrawIcon("shield-halved", new Rect(c.x + 290, c.y + 57, 14, 16), Ink);
-                Text(new Rect(c.x + 308, c.y + 55, 120, 20), t.defenses + " defenses", 13, Ink);
-                string req = "MONSTER REQUIREMENTS: ";
-                if (t.requiredMonsters.Count == 0) req += "NONE";
-                foreach (var kv in t.requiredMonsters) req += kv.Value + "x " + Catalog.Monster(kv.Key).name.ToUpper() + " (" + gm.state.GetMonster(kv.Key) + ")   ";
-                Text(new Rect(c.x + 12, c.y + 80, 460, 20), req, 12, new Color(0.3f, 0.3f, 0.25f), TextAnchor.MiddleLeft, true);
+                Vector2 c = new Vector2(pr.at.x * W, pr.at.y * H);
+                if (pr.mountain) { float w = 96 * pr.size, h = 80 * pr.size; GUI.DrawTexture(new Rect(c.x - w / 2, c.y - h * 0.8f, w, h), mountainTex); }
+                else { float w = 22 * pr.size, h = 29 * pr.size; GUI.DrawTexture(new Rect(c.x - w / 2, c.y - h * 0.85f, w, h), treeTex); }
+            }
 
-                string why = gm.CanAttack(t);
-                var btn = new Rect(c.xMax - 160, c.y + 28, 144, 44);
-                if (why == null) { if (SmallButton(btn, "ENTER", BuyFill, "enter:" + t.id)) gm.StartAttack(t); }
-                else
+            // towns
+            var towns = new List<EnemyTownDef>();
+            foreach (var t in Catalog.Towns) if (!t.hidden) towns.Add(t);
+            EnemyTownDef next = null;
+            foreach (var t in towns) if (gm.CanAttack(t) == null && !gm.state.beatenTowns.Contains(t.id)) { next = t; break; }
+            if (next == null) foreach (var t in towns) if (gm.CanAttack(t) == null) { next = t; break; }
+
+            Rect pickRect = default(Rect);
+            for (int i = 0; i < MapSpots.Length; i++)
+            {
+                var sp = new Vector2(MapSpots[i].x * W, MapSpots[i].y * H);
+                var node = new Rect(sp.x - 34, sp.y - 30, 68, 60);
+                EnemyTownDef t = i < towns.Count ? towns[i] : null;
+                bool locked = t == null || gm.CanAttack(t) != null;
+                bool beaten = t != null && gm.state.beatenTowns.Contains(t.id);
+                bool hover = Hover(node);
+
+                // ground plate + a little cluster of buildings
+                Fill(new Rect(node.x + 6, node.y + 30, 56, 26), new Color(0, 0, 0, 0.18f), 8);
+                Fill(new Rect(node.x + 4, node.y + 26, 60, 26), hover ? Hex("A9C46E") : Hex("8FAA5C"), 8);
+                var th = Thumbs.Building(TownIcon(t, i));
+                if (th != null) GUI.DrawTexture(new Rect(node.x + 2, node.y - 6, 64, 58), th, ScaleMode.ScaleToFit);
+                if (t == null) Fill(new Rect(node.x + 4, node.y - 4, 60, 56), new Color(0.55f, 0.65f, 0.4f, 0.45f), 8);
+
+                if (locked)
                 {
-                    Box(btn, LockFill, LockEdge, 2, 6);
-                    DrawIcon("lock", new Rect(btn.x + 12, btn.y + 13, 18, 18), Color.white);
-                    Text(new Rect(btn.x + 30, btn.y, btn.width - 36, btn.height), "LOCKED", 15, Color.white, TextAnchor.MiddleCenter, true);
-                    Text(new Rect(c.xMax - 230, c.y + 78, 214, 34), why, 11, Header, TextAnchor.UpperRight, true, 0, true);
+                    var lk = new Rect(sp.x - 14, sp.y - 12, 28, 28);
+                    Box(lk, Hex("E1402F"), Color.white, 2.5f, 14);
+                    DrawIcon("lock", new Rect(lk.x + 7, lk.y + 6, 14, 15), Color.white);
                 }
-                y += 126;
+                else if (beaten)
+                {
+                    var ck = new Rect(sp.x + 14, sp.y - 30, 24, 24);
+                    Box(ck, Hex("6BBF3A"), Color.white, 2, 12);
+                    DrawIcon("check", new Rect(ck.x + 6, ck.y + 6, 12, 12), Color.white);
+                }
+                if (hover && t != null) Text(new Rect(sp.x - 80, node.yMax - 2, 160, 18), t.name.ToUpper(), 13, Color.white, TextAnchor.MiddleCenter, true, 1.2f);
+                if (hover && t == null) Text(new Rect(sp.x - 80, node.yMax - 2, 160, 18), "COMING SOON", 12, Color.white, TextAnchor.MiddleCenter, true, 1.2f);
+
+                if (t != null && t == next)
+                {
+                    // bouncing dotted arrow pointing at the next town
+                    float bob = Mathf.Abs(Mathf.Sin(Time.unscaledTime * 3f)) * 12f;
+                    GUI.DrawTexture(new Rect(node.xMax + 4 + bob, sp.y - 26, 112, 56), arrowTex);
+                }
+                if (t != null && Click(node, "map:town:" + t.id)) mapPick = mapPick == t.id ? null : t.id;
+                if (t != null && mapPick == t.id) pickRect = node;
+            }
+
+            // home pennant on the west shore
+            var flag = new Rect(W * 0.205f, H * 0.62f, 46, 34);
+            Box(flag, Hex("F5E46A"), Hex("C9A52C"), 2, 4);
+            DrawIcon("house", new Rect(flag.x + 14, flag.y + 8, 18, 18), Hex("6B5A1E"));
+            if (Click(flag, "map:flag")) { gm.CloseMap(); return; }
+
+            if (mapPick != null)
+            {
+                EnemyTownDef pt = null;
+                foreach (var t in towns) if (t.id == mapPick) pt = t;
+                if (pt != null) { TownCard(pt, pickRect); }
+            }
+
+            if (BigButton(new Rect(W - 150, H - 96, 80, 70), Hex("4FAEDB"), "house", "HOME", Ink, "map:home")) { mapPick = null; gm.CloseMap(); }
+        }
+
+        string TownIcon(EnemyTownDef t, int i)
+        {
+            string[] looks = { "humble_home", "diner", "gas_station", "budget_bungalow", "barbers", "suburban_home", "cinema", "town_hall" };
+            return t != null && t.id == "fort_fear" ? "town_hall" : looks[i % looks.Length];
+        }
+
+        /// <summary>The card that pops up beside a town: who owns it, objective, rewards, requirements, ENTER.</summary>
+        void TownCard(EnemyTownDef t, Rect node)
+        {
+            const float w = 300, h = 186;
+            float x = node.xMax + 12; if (x + w > W - 8) x = node.x - w - 12;
+            var c = new Rect(x, Mathf.Clamp(node.center.y - h / 2, 60, H - h - 10), w, h);
+            Fill(new Rect(c.x + 4, c.y + 5, w, h), new Color(0, 0, 0, 0.35f), 8);
+            Box(c, Paper, PanelEdge, 3, 8);
+            Block(c);
+            bool beaten = gm.state.beatenTowns.Contains(t.id);
+            Text(new Rect(c.x + 12, c.y + 6, w - 40, 24), t.name.ToUpper(), 18, Ink, TextAnchor.MiddleLeft, true);
+            if (beaten) DrawIcon("check", new Rect(c.xMax - 30, c.y + 9, 18, 18), Hex("3FA34D"));
+            Text(new Rect(c.x + 12, c.y + 28, w - 24, 16), t.owner, 12, new Color(0.35f, 0.35f, 0.3f), TextAnchor.MiddleLeft, true);
+            Text(new Rect(c.x + 12, c.y + 48, w - 24, 18), "OBJECTIVE: " + t.ObjectiveText.ToUpper(), 12, Header, TextAnchor.MiddleLeft, true);
+            DrawIcon("clock", new Rect(c.x + 12, c.y + 72, 14, 14), Ink);
+            Text(new Rect(c.x + 30, c.y + 69, 60, 20), Fmt(t.timeLimit), 13, Ink);
+            DrawIcon("coins", new Rect(c.x + 90, c.y + 72, 16, 14), Ink);
+            Text(new Rect(c.x + 110, c.y + 69, 70, 20), t.rewardCoins.ToString(), 13, Ink);
+            DrawIcon("flask", new Rect(c.x + 175, c.y + 71, 14, 16), Ink);
+            Text(new Rect(c.x + 193, c.y + 69, 90, 20), t.rewardXp + " XP", 13, Ink);
+            string req = "MONSTERS NEEDED: ";
+            if (t.requiredMonsters.Count == 0) req += "NONE";
+            foreach (var kv in t.requiredMonsters) req += kv.Value + "x " + Catalog.Monster(kv.Key).name.ToUpper() + " (" + gm.state.GetMonster(kv.Key) + ")  ";
+            Text(new Rect(c.x + 12, c.y + 94, w - 24, 34), req, 11, new Color(0.3f, 0.3f, 0.25f), TextAnchor.UpperLeft, true, 0, true);
+
+            string why = gm.CanAttack(t);
+            var btn = new Rect(c.xMax - 132, c.yMax - 50, 120, 38);
+            if (why == null) { if (SmallButton(btn, "ENTER", BuyFill, "enter:" + t.id)) { mapPick = null; gm.StartAttack(t); } }
+            else
+            {
+                Box(btn, LockFill, LockEdge, 2, 6);
+                DrawIcon("lock", new Rect(btn.x + 10, btn.y + 11, 16, 16), Color.white);
+                Text(new Rect(btn.x + 26, btn.y, btn.width - 30, btn.height), "LOCKED", 14, Color.white, TextAnchor.MiddleCenter, true);
+                Text(new Rect(c.x + 12, c.yMax - 52, w - 156, 44), why, 11, Header, TextAnchor.MiddleLeft, true, 0, true);
             }
         }
 
