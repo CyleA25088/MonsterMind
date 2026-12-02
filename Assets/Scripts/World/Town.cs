@@ -140,6 +140,18 @@ namespace MonsterMindClone
             RecomputeRoads();
         }
 
+        /// <summary>Moves a building's grid claim only (no snapping, no road recompute) - used by tanks driving cell to cell.</summary>
+        public void Relocate(Building b, int nx, int nz)
+        {
+            for (int i = 0; i < b.def.sizeX; i++)
+                for (int j = 0; j < b.def.sizeZ; j++)
+                    if (InBounds(b.x + i, b.z + j) && cells[b.x + i, b.z + j] == b) cells[b.x + i, b.z + j] = null;
+            b.x = nx; b.z = nz;
+            for (int i = 0; i < b.def.sizeX; i++)
+                for (int j = 0; j < b.def.sizeZ; j++)
+                    cells[nx + i, nz + j] = b;
+        }
+
         public void Move(Building b, int nx, int nz)
         {
             for (int i = 0; i < b.def.sizeX; i++)

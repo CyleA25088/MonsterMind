@@ -922,9 +922,9 @@ namespace MonsterMindClone
                     case Tab.Featured: add = gm.IsUnlocked(d) && d.category != BuildingCategory.Road && d.costCoins > 0 && d.costCoins <= Mathf.Max(600, gm.state.coins); break;
                     case Tab.Homes: add = d.category == BuildingCategory.Residential; break;
                     case Tab.Shops: add = d.category == BuildingCategory.Commercial; break;
-                    case Tab.Defense: add = (d.category == BuildingCategory.Defense && !d.trap) || d.wall; break;
+                    case Tab.Defense: add = (d.category == BuildingCategory.Defense && !d.trap && !d.mobile) || d.wall; break;
                     case Tab.Roads: add = d.category == BuildingCategory.Road || (d.category == BuildingCategory.Decoration && !d.wall); break;
-                    case Tab.Bombs: add = d.trap; break;
+                    case Tab.Bombs: add = d.trap || d.mobile; break;
                 }
                 if (add && d.rewardOnly && gm.state.GetItem(d.id) <= 0) add = false;
                 if (add) list.Add(d);

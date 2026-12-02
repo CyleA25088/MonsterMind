@@ -27,8 +27,8 @@ namespace MonsterMindClone
         static readonly Dictionary<Material, Material> litOf = new Dictionary<Material, Material>();
 
         public bool IsBuilt { get { return buildRemaining <= 0f; } }
-        public bool IsFunctional { get { return IsBuilt && !destroyed && connected && staffed; } }
-        public bool IsOffline { get { return IsBuilt && !destroyed && (!connected || !staffed) && def.category != BuildingCategory.Road && def.category != BuildingCategory.Decoration && !def.trap; } }
+        public bool IsFunctional { get { return IsBuilt && !destroyed && (def.mobile || (connected && staffed)); } }   // tanks don't need roads or workers
+        public bool IsOffline { get { return IsBuilt && !destroyed && (!connected || !staffed) && def.category != BuildingCategory.Road && def.category != BuildingCategory.Decoration && !def.trap && !def.mobile; } }
         public bool IncomeReady { get { return def.incomeSeconds > 0 && IsBuilt && !destroyed && incomeTimer >= def.incomeSeconds; } }
         public bool IsTargetable { get { return !destroyed && !def.trap && def.category != BuildingCategory.Road && (def.category != BuildingCategory.Decoration || def.wall); } }
 
@@ -135,6 +135,8 @@ namespace MonsterMindClone
 
             if (def.trap) { CheckTrap(gm); return; }
 
+            if (def.mobile) Drive();
+
             if (def.category == BuildingCategory.Defense)
             {
                 cooldown -= Time.deltaTime;
@@ -148,6 +150,81 @@ namespace MonsterMindClone
                 float k = Mathf.Clamp01(1f - (Time.time - lastHit) / 0.25f);
                 visual.transform.localScale = new Vector3(1f + 0.06f * k, 1f - 0.1f * k, 1f + 0.06f * k);
             }
+        }
+
+        // ---------- tank driving ----------
+        // Drives cell to cell in the four compass directions. At each cell it may roll on, or slowly turn 90 degrees
+        // left or right first. It only enters empty cells (inside your land), claiming the next cell before it moves.
+        enum DriveState { Pause, Turn, Roll }
+        DriveState driveState = DriveState.Pause;
+        float driveTimer = 1f, yaw, targetYaw;
+        Vector2Int heading = new Vector2Int(0, 1);
+        Vector3 rollTo;
+        const float TurnSpeed = 70f, RollSpeed = 0.7f;
+
+        static float YawOf(Vector2Int h) { return Mathf.Atan2(h.x, h.y) * Mathf.Rad2Deg; }
+
+        bool FreeCell(Vector2Int c)
+        {
+            if (!town.InBounds(c.x, c.y)) return false;
+            if (town.isHome && !town.InArea(c.x, c.y)) return false;
+            return town.At(c.x, c.y) == null;
+        }
+
+        void Drive()
+        {
+            if (GameManager.I.build != null && GameManager.I.build.moving == this) { driveState = DriveState.Pause; driveTimer = 1f; return; }
+            switch (driveState)
+            {
+                case DriveState.Pause:
+                    driveTimer -= Time.deltaTime;
+                    if (driveTimer > 0f) break;
+                    var here = new Vector2Int(x, z);
+                    var left = new Vector2Int(-heading.y, heading.x);
+                    var right = new Vector2Int(heading.y, -heading.x);
+                    bool aheadFree = FreeCell(here + heading);
+                    if (aheadFree && Random.value < 0.7f) { StartRoll(); break; }
+                    // turn: prefer a side that's open, otherwise any side (it'll try again next pause)
+                    var options = new List<Vector2Int>();
+                    if (FreeCell(here + left)) options.Add(left);
+                    if (FreeCell(here + right)) options.Add(right);
+                    if (options.Count == 0) { options.Add(left); options.Add(right); }
+                    if (aheadFree && options.Count == 0) { StartRoll(); break; }
+                    heading = options[Random.Range(0, options.Count)];
+                    targetYaw = YawOf(heading);
+                    driveState = DriveState.Turn;
+                    break;
+
+                case DriveState.Turn:
+                    yaw = Mathf.MoveTowardsAngle(yaw, targetYaw, TurnSpeed * Time.deltaTime);
+                    if (Mathf.Abs(Mathf.DeltaAngle(yaw, targetYaw)) < 0.5f)
+                    {
+                        yaw = targetYaw;
+                        if (FreeCell(new Vector2Int(x, z) + heading)) StartRoll();
+                        else { driveState = DriveState.Pause; driveTimer = Random.Range(0.3f, 0.8f); }
+                    }
+                    break;
+
+                case DriveState.Roll:
+                    transform.position = Vector3.MoveTowards(transform.position, rollTo, RollSpeed * Time.deltaTime);
+                    if ((transform.position - rollTo).sqrMagnitude < 0.0001f)
+                    {
+                        transform.position = rollTo;
+                        driveState = DriveState.Pause;
+                        driveTimer = Random.value < 0.3f ? Random.Range(0.8f, 2f) : 0.05f;
+                    }
+                    break;
+            }
+            if (visual != null) visual.transform.localRotation = Quaternion.Euler(0, yaw, 0);
+        }
+
+        void StartRoll()
+        {
+            var next = new Vector2Int(x, z) + heading;
+            if (!FreeCell(next)) { driveState = DriveState.Pause; driveTimer = 0.5f; return; }
+            town.Relocate(this, next.x, next.y);   // claim the cell first so nothing else gets placed there
+            rollTo = town.CellToWorld(next.x, next.y, def);
+            driveState = DriveState.Roll;
         }
 
         void AutoFire(GameManager gm)
@@ -243,6 +320,7 @@ namespace MonsterMindClone
         {
             destroyed = value;
             if (value) { hp = 0; incomeTimer = 0; }
+            if (def.mobile) { transform.position = town.CellToWorld(x, z, def); driveState = DriveState.Pause; driveTimer = 1f; }   // a tank wrecked mid-roll settles on its cell
             RefreshVisual();
             town.RecomputeRoads();
             if (value && notify) GameManager.I.OnBuildingDestroyed(this);

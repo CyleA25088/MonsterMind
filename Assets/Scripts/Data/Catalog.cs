@@ -28,6 +28,7 @@ namespace MonsterMindClone
         public float reload;
         public bool manual;             // e.g. B1 Missile: you pick the target
         public bool trap;               // e.g. Basic Bomb: explodes when a monster steps close
+        public bool mobile;             // Tank: drives around town on its own (bought from the bombs tab)
         public bool wall;               // sandbag wall: blocks walking monsters (they must smash it), flyers pass over
         public bool rewardOnly;         // can't be bought: only earned (collections), shown in the tray when you own one
         public float splashRadius;
@@ -119,7 +120,7 @@ namespace MonsterMindClone
         public static readonly Dictionary<string, string> Aliases = new Dictionary<string, string>
         {
             { "ranch_house", "humble_home" }, { "two_story", "suburban_home" }, { "mansion", "suburban_home" },
-            { "drive_in", "cinema" }, { "sandbag_gunner", "machine_gun_nest" }, { "tank", "machine_gun_nest" },
+            { "drive_in", "cinema" }, { "sandbag_gunner", "machine_gun_nest" },
             { "aa_gun", "machine_gun_nest" }, { "flower_bed", "cherry_tree" },
             { "robot", "destructoid" }, { "zombies", "zombie" },
         };
@@ -263,6 +264,10 @@ namespace MonsterMindClone
             Add(new BuildingDef { id = "basic_bomb", name = "Basic Bomb", desc = "Instant exploding damage to a monster.",
                 category = BuildingCategory.Defense, costCoins = 500, costBucks = 2, maxHp = 1, buildSeconds = 0, trap = true,
                 damage = 400, range = 0.6f, splashRadius = 1.6f /* EST */, unlockLevel = 1, color = C("#222222"), height = 0.3f });
+            Add(new BuildingDef { id = "tank", name = "Tank", desc = "Rolls around town on its own and shoots any monster in reach.",
+                category = BuildingCategory.Defense, costCoins = 3000 /* EST */, costBucks = 15 /* EST */, maxHp = 350 /* EST */, buildSeconds = 0,
+                mobile = true, damage = 8 /* EST */, reload = 0.8f /* EST */, range = 3.5f /* EST */, shot = "shell", unlockLevel = 3 /* EST */,
+                color = C("#5c6b3a"), height = 0.45f });
             Add(new BuildingDef { id = "b1_missile", name = "B1 Missile", desc = "Manual Launch. You choose the target.",
                 category = BuildingCategory.Defense, costCoins = 2500, costBucks = 19, maxHp = 600, popDelta = -14, buildSeconds = 1200,
                 manual = true, damage = 120, reload = 45f, splashRadius = 1.5f /* EST */, range = 99f, unlockLevel = 2,

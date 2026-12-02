@@ -203,6 +203,58 @@ namespace MonsterMindClone
             return font;
         }
 
+        // ---------- joining pieces (roads, sandbag walls) ----------
+        // A joining piece looks different depending on which neighbours it connects to. Instead of one prefab it can
+        // have one per SHAPE, each drawn in a fixed "standard" direction; the game turns it to fit:
+        //   <id>_single   no neighbours
+        //   <id>_end      one neighbour, towards +Z
+        //   <id>_straight neighbours +Z and -Z
+        //   <id>_corner   neighbours +Z and +X
+        //   <id>_tee      neighbours +X, -X and +Z
+        //   <id>_cross    all four
+        // ...plus the same names ending in _damaged1, _damaged2 or _destroyed for each stage.
+        // Any shape without a prefab falls back to the code-built version.
+        public static readonly string[] JoinShapes = { "single", "end", "straight", "corner", "tee", "cross" };
+        public static readonly int[] JoinShapeMasks = { 0, 4, 12, 5, 7, 15 };
+
+        public static bool Joins(BuildingDef d) { return d.category == BuildingCategory.Road || d.wall; }
+
+        /// <summary>Turns a 4-bit side mask a quarter turn clockwise (seen from above): +Z to +X, +X to -Z, -Z to -X, -X to +Z.</summary>
+        static int RotMask(int m)
+        {
+            int r = 0;
+            if ((m & 4) != 0) r |= 1;
+            if ((m & 1) != 0) r |= 8;
+            if ((m & 8) != 0) r |= 2;
+            if ((m & 2) != 0) r |= 4;
+            return r;
+        }
+
+        /// <summary>Which standard shape a mask is, and how far to turn it (degrees around Y).</summary>
+        public static void ShapeOf(int mask, out string shape, out float yaw)
+        {
+            mask &= 15;
+            for (int s = 0; s < JoinShapes.Length; s++)
+            {
+                int m = JoinShapeMasks[s];
+                for (int r = 0; r < 4; r++)
+                {
+                    if (m == mask) { shape = JoinShapes[s]; yaw = r * 90f; return; }
+                    m = RotMask(m);
+                }
+            }
+            shape = "single"; yaw = 0f;
+        }
+
+        static GameObject JoinArt(BuildingDef d, int mask, string suffix, Transform parent)
+        {
+            string shape; float yaw;
+            ShapeOf(mask, out shape, out yaw);
+            var art = TryArt(d.id + "_" + shape + suffix, parent);
+            if (art != null) art.transform.localRotation = Quaternion.Euler(0, yaw, 0) * art.transform.localRotation;
+            return art;
+        }
+
         static GameObject TryArt(string id, Transform parent)
         {
             var prefab = Resources.Load<GameObject>("MonsterMindArt/" + id);
@@ -220,9 +272,10 @@ namespace MonsterMindClone
         /// <summary>Creates the visual for a building. Origin is the centre of the footprint on the ground.</summary>
         public static GameObject BuildingModel(BuildingDef d, Transform parent, int roadMask = 0, bool useArt = true)
         {
-            if (useArt && d.category != BuildingCategory.Road)
+            if (useArt)
             {
-                var art = TryArt(d.id, parent);
+                // roads and walls change shape with their neighbours: they use one prefab per shape (see JoinArt)
+                var art = Joins(d) ? JoinArt(d, roadMask, "", parent) : TryArt(d.id, parent);
                 if (art != null) return art;
             }
 
@@ -793,6 +846,7 @@ namespace MonsterMindClone
                 Prim(PrimitiveType.Sphere, t, new Vector3(0.05f, 0.52f, 0), Vector3.one * 0.06f, new Color(1f, 0.6f, 0.1f), "Spark");
                 return;
             }
+            if (d.mobile) { TankModel(t); return; }
             if (d.id == "missile_silo") { MissileSilo(t); return; }
             if (d.manual) // B1 missile standing in a launch pit
             {
@@ -898,6 +952,33 @@ namespace MonsterMindClone
                 Box(turret, 0, 0.22f, 0.25f, 0.06f, 0.06f, 0.42f, Steel, "Barrel");
                 Box(turret, 0, 0.11f, 0.2f, 0.03f, 0.22f, 0.03f, Steel, "Tripod");
             }
+        }
+
+        /// <summary>Tank: olive hull on two treads with road wheels, and a turret (named "Turret") that swings to aim.</summary>
+        static void TankModel(Transform t)
+        {
+            Color hull = new Color(0.36f, 0.42f, 0.23f), dark = new Color(0.26f, 0.3f, 0.17f);
+            Box(t, 0, 0.13f, 0, 0.42f, 0.14f, 0.62f, hull, "Hull");
+            Box(t, 0, 0.21f, -0.04f, 0.36f, 0.04f, 0.46f, dark, "Deck");
+            var glacis = Box(t, 0, 0.15f, 0.31f, 0.42f, 0.08f, 0.08f, hull, "Glacis");
+            glacis.transform.localRotation = Quaternion.Euler(-35, 0, 0);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                Box(t, side * 0.25f, 0.08f, 0, 0.1f, 0.14f, 0.7f, Steel, "Tread");
+                for (int w = 0; w < 4; w++)
+                {
+                    var wheel = Prim(PrimitiveType.Cylinder, t, new Vector3(side * 0.305f, 0.07f, -0.24f + w * 0.16f), new Vector3(0.1f, 0.01f, 0.1f), new Color(0.18f, 0.18f, 0.18f), "Wheel");
+                    wheel.transform.localRotation = Quaternion.Euler(0, 0, 90);
+                }
+            }
+            var turret = new GameObject("Turret").transform;
+            turret.SetParent(t, false);
+            turret.localPosition = new Vector3(0, 0.27f, -0.03f);
+            Prim(PrimitiveType.Cylinder, turret, Vector3.zero, new Vector3(0.3f, 0.06f, 0.3f), hull, "TurretBase");
+            Box(turret, 0, 0.06f, 0, 0.24f, 0.08f, 0.26f, hull, "TurretTop");
+            Prim(PrimitiveType.Cylinder, turret, new Vector3(-0.07f, 0.11f, -0.05f), new Vector3(0.08f, 0.02f, 0.08f), dark, "Hatch");
+            var barrel = Prim(PrimitiveType.Cylinder, turret, new Vector3(0, 0.05f, 0.3f), new Vector3(0.05f, 0.2f, 0.05f), Steel, "Barrel");
+            barrel.transform.localRotation = Quaternion.Euler(90, 0, 0);
         }
 
         /// <summary>Platoon Barracks (2x1): an olive half-pipe hut with a door, plus a soldier behind sandbags who does the shooting.</summary>
@@ -1096,7 +1177,7 @@ namespace MonsterMindClone
 
         public static GameObject Ruin(BuildingDef d, Transform parent, int roadMask = 0)
         {
-            var custom = TryArt(d.id + "_destroyed", parent);
+            var custom = Joins(d) ? JoinArt(d, roadMask, "_destroyed", parent) : TryArt(d.id + "_destroyed", parent);
             if (custom != null) { custom.name = "Ruin"; return custom; }
 
             var root = new GameObject("Ruin");
@@ -1163,7 +1244,7 @@ namespace MonsterMindClone
         /// </summary>
         public static GameObject Damaged(BuildingDef d, Transform parent, int roadMask, int stage)
         {
-            var custom = TryArt(d.id + "_damaged" + stage, parent);
+            var custom = Joins(d) ? JoinArt(d, roadMask, "_damaged" + stage, parent) : TryArt(d.id + "_damaged" + stage, parent);
             if (custom != null) return custom;
             var model = BuildingModel(d, parent, roadMask);
             var parts = BreakableParts(model.transform);

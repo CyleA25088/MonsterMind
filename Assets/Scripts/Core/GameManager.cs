@@ -121,6 +121,16 @@ namespace MonsterMindClone
             RenderSettings.sun = sun;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
             RenderSettings.ambientLight = new Color(0.58f, 0.6f, 0.62f);
+            // URP actually lights things from the ambient *probe*. The editor rebuilds it whenever the ambient colour
+            // changes, but a build keeps whatever the scene baked (usually a bright skybox), which made web builds look
+            // washed out. So fill the probe with the same flat colour ourselves.
+            var probe = new UnityEngine.Rendering.SphericalHarmonicsL2();
+            probe.AddAmbientLight(RenderSettings.ambientLight);
+            RenderSettings.ambientProbe = probe;
+            RenderSettings.defaultReflectionMode = UnityEngine.Rendering.DefaultReflectionMode.Custom;
+            RenderSettings.customReflectionTexture = null;
+            RenderSettings.reflectionIntensity = 0.3f;
+            RenderSettings.skybox = null;
             RenderSettings.fog = false;
             QualitySettings.shadowDistance = 90f;
 
