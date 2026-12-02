@@ -17,11 +17,13 @@ namespace MonsterMindClone
         public int hp;
         public bool playerOwned;
         public Vector3 dir = Vector3.right;   // lane direction (unit X or Z axis)
+        public float pauseFor;                // stand still for a moment (no clock shown, unlike hold)
+        public bool passThrough;              // intro: walks on through buildings without attacking them
         public float hold;                    // seconds to wait before marching in (shown as a clock)
         public int group;                     // monsters released together (e.g. 3 zombies) share a group id
         static int nextGroup = 1;
 
-        float attackCd;
+        public float attackCd;   // seconds until the next swing (set > 0 to make a monster wind up first)
         float walkPhase;
         float punchTime = -10f;
         Transform model;
@@ -73,6 +75,7 @@ namespace MonsterMindClone
             var town = GameManager.I.ActiveTown;
             if (town == null) return;
             if (hold > 0f) { hold -= Time.deltaTime; Idle(); return; }
+            if (pauseFor > 0f) { pauseFor -= Time.deltaTime; Idle(); return; }
 
             Building ahead = BuildingAhead(town);
             if (ahead != null && ahead.DistanceFrom(transform.position) <= def.attackRange + Radius)
@@ -111,6 +114,7 @@ namespace MonsterMindClone
         /// <summary>First standing building in this monster's lane, in front of it (flyers ignore walls).</summary>
         Building BuildingAhead(Town town)
         {
+            if (passThrough) return null;
             Vector3 p = transform.position;
             for (float step = 0f; step <= def.attackRange + Radius + 0.6f; step += 0.25f)
             {

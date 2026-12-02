@@ -226,7 +226,7 @@ namespace MonsterMindClone
                 category = BuildingCategory.Commercial, costCoins = 250, costBucks = 3, maxHp = 45, popDelta = -4, buildSeconds = 10,
                 income = 10, incomeSeconds = 120, unlockLevel = 1, color = C("#e8a33d"), height = 0.6f });
             Add(new BuildingDef { id = "diner", name = "The Diner", desc = "Small revenue, cheap to build.",
-                category = BuildingCategory.Commercial, sizeX = 2, sizeZ = 2, costCoins = 450, costBucks = 11, maxHp = 110, popDelta = -14,
+                category = BuildingCategory.Commercial, sizeX = 2, sizeZ = 1, costCoins = 450, costBucks = 11, maxHp = 110, popDelta = -14,
                 buildSeconds = 15, income = 48, incomeSeconds = 300, unlockLevel = 1, color = C("#9fc6e0"), height = 0.8f });
             Add(new BuildingDef { id = "news_stand", name = "News Stand", desc = "Okay revenue, cheap to build.",
                 category = BuildingCategory.Commercial, costCoins = 650, costBucks = 12, maxHp = 65, popDelta = -8, buildSeconds = 10,

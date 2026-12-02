@@ -28,9 +28,40 @@ namespace MonsterMindClone
             root = new GameObject("Town_" + name);
 
             var ground = Placeholder.Prim(PrimitiveType.Cube, root.transform, new Vector3(size * 0.5f, -0.05f, size * 0.5f),
-                new Vector3(size, 0.1f, size), Placeholder.Grass, "Ground");
+                new Vector3(size, 0.1f, size), isHome ? Outskirts : Placeholder.Grass, "Ground");
             ground.transform.SetAsFirstSibling();
+            areaMin = 0; areaMax = size - 1;
+            if (isHome) BuildAreaGround();
             SetSign(isHome ? "Blowout" : name, false);
+        }
+
+        // ---------- buildable land (home only) ----------
+        // You can only build inside [areaMin, areaMax] (inclusive cells). The rest of the grid is darker "outskirts";
+        // clicking it offers to buy more land (2 more cells on every side).
+        public static readonly Color Outskirts = new Color(0.33f, 0.44f, 0.22f);
+        public int areaMin, areaMax;
+        public int AreaSize { get { return areaMax - areaMin + 1; } }
+        GameObject areaGround;
+
+        public bool InArea(int x, int z) { return x >= areaMin && z >= areaMin && x <= areaMax && z <= areaMax; }
+
+        /// <summary>Sets the buildable square (centred on the grid) and redraws the lighter ground and the sign.</summary>
+        public void SetArea(int areaSize)
+        {
+            areaSize = Mathf.Clamp(areaSize, 4, size);
+            areaMin = (size - areaSize) / 2;
+            areaMax = areaMin + areaSize - 1;
+            if (isHome) BuildAreaGround();
+            SetSign(signText ?? (isHome ? "Blowout" : name), false);
+        }
+
+        void BuildAreaGround()
+        {
+            if (areaGround != null) Object.Destroy(areaGround);
+            int n = AreaSize;
+            areaGround = Placeholder.Prim(PrimitiveType.Cube, root.transform, new Vector3(areaMin + n * 0.5f, -0.04f, areaMin + n * 0.5f),
+                new Vector3(n, 0.1f, n), Placeholder.Grass, "BuildableGround");
+            areaGround.transform.SetSiblingIndex(1);
         }
 
         GameObject sign;
@@ -41,15 +72,17 @@ namespace MonsterMindClone
         {
             if (sign != null) Object.Destroy(sign);
             signText = text;
-            sign = Placeholder.TownSign(root.transform, text, size, caret);
+            // centred, standing beyond the far (+Z) edge of the whole grid, so it's never on land you could buy
+            sign = Placeholder.TownSign(root.transform, text, size * 0.5f, size, caret);
         }
 
         /// <summary>Is this ground point on/behind the sign letters (click to edit)?</summary>
         public bool PointOnSign(Vector3 world)
         {
             Vector3 l = world - root.transform.position;
-            float len = Mathf.Max(3, (signText ?? "").Length) * Placeholder.SignSpacing + 1.5f;
-            return l.z > size + 0.6f && l.z < size + 7f && l.x > -1f && l.x < len + 3f;
+            float half = Mathf.Max(3, (signText ?? "").Length) * Placeholder.SignSpacing * 0.5f + 1.5f;
+            float cx = size * 0.5f, edge = size;
+            return l.z > edge + 0.6f && l.z < edge + 7f && l.x > cx - half && l.x < cx + half;
         }
 
         public bool InBounds(int x, int z) { return x >= 0 && z >= 0 && x < size && z < size; }
@@ -73,6 +106,7 @@ namespace MonsterMindClone
                 for (int j = 0; j < d.sizeZ; j++)
                 {
                     if (!InBounds(x + i, z + j)) return false;
+                    if (isHome && !InArea(x + i, z + j)) return false;   // outside the land you own
                     var b = cells[x + i, z + j];
                     if (b != null && b != ignore) return false;
                 }
@@ -292,37 +326,44 @@ namespace MonsterMindClone
 
         // ---------- Generators ----------
         /// <summary>
-        /// Blowout, the starting town from the original intro (everything intact; the intro cut-scene wrecks
-        /// the Town Hall, news stand and diner). Hall 2x3 at (13,13); street along its entrance side (x=12);
-        /// a spur to the hot dog stand; a loop road around the diner and cherry tree; two homes on the left.
-        /// The tutorial uses cells (12,11) road gap, (15,14) gun nest, (12,18) bungalow, (19,14) bomb.
+        /// Blowout, the starting town (layout exported from the game by the creator, 2026-12-02).
+        /// Hall 2x3 at (13,13). The intro wrecks the news stand and diner; the tutorial uses
+        /// (14,17) road gap (cuts off the hot dog stand), (15,14) gun nest, (15,11) bungalow, (19,14) bomb.
         /// </summary>
         public static Town CreateStarterHome()
         {
             var t = new Town("Home", 30, true);
             var road = Catalog.Building("road");
+
+            // ---------- Town Hall ----------
             t.Place(Catalog.Building("town_hall"), 13, 13, true);
-            for (int z = 9; z <= 17; z++) t.Place(road, 12, z, true);          // main street
-            for (int x = 13; x <= 14; x++) t.Place(road, x, 17, true);         // spur to the hot dog stand
-            for (int x = 13; x <= 17; x++) { t.Place(road, x, 9, true); t.Place(road, x, 6, true); } // loop
-            for (int z = 7; z <= 8; z++) { t.Place(road, 13, z, true); t.Place(road, 17, z, true); }
-            t.Place(Catalog.Building("hot_dog"), 15, 17, true);
-            t.Place(Catalog.Building("diner"), 14, 7, true);
-            t.Place(Catalog.Building("cherry_tree"), 16, 7, true);
-            t.Place(Catalog.Building("news_stand"), 11, 12, true);
-            t.Place(Catalog.Building("budget_bungalow"), 10, 13, true);
-            t.Place(Catalog.Building("humble_home"), 11, 15, true);
-            // trees
-            t.Place(Catalog.Building("pine_tree"), 9, 16, true);
-            t.Place(Catalog.Building("pine_tree"), 8, 14, true);
-            t.Place(Catalog.Building("oak_tree"), 11, 9, true);
-            t.Place(Catalog.Building("oak_tree"), 9, 10, true);
-            t.Place(Catalog.Building("oak_tree"), 20, 9, true);
-            t.Place(Catalog.Building("pine_tree"), 21, 19, true);
-            t.Place(Catalog.Building("oak_tree"), 6, 6, true);
-            t.Place(Catalog.Building("oak_tree"), 7, 5, true);
-            t.Place(Catalog.Building("pine_tree"), 24, 5, true);
-            t.Place(Catalog.Building("oak_tree"), 23, 22, true);
+
+            // ---------- Roads ----------
+            for (int x = 11; x <= 14; x++) t.Place(road, x, 10, true);
+            for (int x = 11; x <= 14; x++) t.Place(road, x, 12, true);
+            for (int x = 11; x <= 14; x++) t.Place(road, x, 16, true);
+            for (int z = 13; z <= 15; z++) t.Place(road, 12, z, true);
+            for (int z = 17; z <= 18; z++) t.Place(road, 14, z, true);
+            t.Place(road, 11, 11, true);
+            t.Place(road, 14, 11, true);
+
+            // ---------- Homes ----------
+            t.Place(Catalog.Building("budget_bungalow"), 12, 17, true);
+            t.Place(Catalog.Building("humble_home"), 11, 17, true);
+
+            // ---------- Shops ----------
+            t.Place(Catalog.Building("diner"), 12, 11, true);
+            t.Place(Catalog.Building("hot_dog"), 15, 18, true);
+            t.Place(Catalog.Building("news_stand"), 10, 16, true);
+
+            // ---------- Defenses ----------
+            t.Place(Catalog.Building("machine_gun_nest"), 10, 14, true);
+
+            // ---------- Trees and decorations ----------
+            t.Place(Catalog.Building("cherry_tree"), 12, 9, true);
+            t.Place(Catalog.Building("oak_tree"), 10, 12, true);
+            t.Place(Catalog.Building("pine_tree"), 10, 18, true);
+
             t.RecomputeRoads();
             return t;
         }

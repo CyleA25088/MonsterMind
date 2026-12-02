@@ -37,6 +37,7 @@ namespace MonsterMindClone
         public bool inIntro;
         public float introT;
         Monster introApe;
+        float introHallDownAt = -1f;
         readonly bool[] introFired = new bool[8];
         static readonly string[] IntroCaptions =
         {
@@ -211,6 +212,17 @@ namespace MonsterMindClone
             StartIntro();
         }
 
+        // tutorial spots on the starter layout (see Town.CreateStarterHome)
+        const int GapX = 14, GapZ = 17;
+        int nestsBefore, bungalowsBefore;
+
+        int Count(string id)
+        {
+            int n = 0;
+            foreach (var b in gm.home.buildings) if (b.def.id == id) n++;
+            return n;
+        }
+
         Building B(string id)
         {
             foreach (var b in gm.home.buildings) if (b.def.id == id) return b;
@@ -227,8 +239,21 @@ namespace MonsterMindClone
             gm.cam.Focus(gm.home);
             gm.cam.focus = hall.Center + new Vector3(-1f, 0, -1f);
             gm.cam.size = 6f;
-            // An ape strolls in through the street in front of the Town Hall.
-            introApe = Monster.Spawn(Catalog.Monster("ape"), gm.home.root.transform.position + new Vector3(12.5f, 0, 21f), Vector3.back, false);
+            // The town has already been hit: the news stand and diner lie in ruins and the Town Hall hangs on by 1 HP.
+            foreach (var id in new[] { "news_stand", "diner" })
+            {
+                var w = B(id);
+                if (w != null && !w.destroyed) w.SetDestroyed(true, false);
+            }
+            hall.hp = 1;
+            hall.RefreshVisual();
+            // An ape stomps in from the top-right of the screen (+X), straight down the Town Hall's middle row, and finishes it off.
+            var ape = Catalog.Monster("ape");
+            float startX = Mathf.Min(gm.home.size - 1f, hall.x + hall.def.sizeX + Mathf.Max(4f, ape.speed * 5.5f));
+            float laneZ = hall.z + hall.def.sizeZ * 0.5f;
+            introApe = Monster.Spawn(ape, gm.home.root.transform.position + new Vector3(startX, 0, laneZ), Vector3.left, false);
+            introApe.attackCd = 0.9f;   // stops at the hall and winds up before the big swing
+            introHallDownAt = -1f;
         }
 
         void IntroEvent(int i, float at, Action a)
@@ -247,9 +272,19 @@ namespace MonsterMindClone
         void UpdateIntro()
         {
             introT += Time.deltaTime;
-            IntroEvent(1, 6.5f, () => Wreck("town_hall"));
-            IntroEvent(2, 9.5f, () => Wreck("news_stand"));
-            IntroEvent(3, 12.0f, () => Wreck("diner"));
+            IntroEvent(1, 11f, () => Wreck("town_hall"));   // backup, in case the ape somehow doesn't get there
+            var hall = gm.home.townHall;
+            if (hall != null && !hall.destroyed)
+            {
+                // keep the hall on exactly 1 HP until the ape lands its punch
+                if (hall.hp != 1) { hall.hp = 1; hall.RefreshVisual(); }
+            }
+            // once the hall is down, the ape stands over the wreck for a moment, then stomps straight on through town
+            if (introApe != null && hall != null && hall.destroyed && !introApe.passThrough)
+            {
+                if (introHallDownAt < 0f) { introHallDownAt = introT; introApe.pauseFor = 1.2f; }
+                else if (introT - introHallDownAt > 1.2f) introApe.passThrough = true;
+            }
             if (introT >= IntroLength) EndIntro();
         }
 
@@ -266,6 +301,54 @@ namespace MonsterMindClone
             gm.cam.size = 8f;
             index = 0; entered = false; stepT = 0f;
         }
+
+        // ---------------- dotted outline round the cell the tutorial wants you to build on ----------------
+        GameObject cellMarker;
+        string cellMarkerKey;
+
+        void LateUpdate()
+        {
+            string t = Target;
+            string key = null;
+            int cx = 0, cz = 0, sx = 1, sz = 1;
+            if (t != null && t.StartsWith("cell:") && gm != null && gm.home != null)
+            {
+                var parts = t.Substring(5).Split(',');
+                if (parts.Length == 2 && int.TryParse(parts[0], out cx) && int.TryParse(parts[1], out cz))
+                {
+                    var d = gm.build != null ? gm.build.placing : null;
+                    if (d != null) { sx = d.sizeX; sz = d.sizeZ; }
+                    key = cx + "," + cz + "," + sx + "," + sz;
+                }
+            }
+            if (key == cellMarkerKey) return;
+            cellMarkerKey = key;
+            if (cellMarker != null) Destroy(cellMarker);
+            cellMarker = null;
+            if (key == null) return;
+
+            cellMarker = new GameObject("TutorialCellMarker");
+            cellMarker.transform.SetParent(gm.home.root.transform, false);
+            const float y = 0.11f, w = 0.05f, dash = 0.2f, gap = 0.13f;
+            var white = new Color(0.97f, 0.97f, 0.95f);
+            // walk each edge of the footprint laying short dashes
+            Vector2[] corners = { new Vector2(cx, cz), new Vector2(cx + sx, cz), new Vector2(cx + sx, cz + sz), new Vector2(cx, cz + sz) };
+            for (int e = 0; e < 4; e++)
+            {
+                Vector2 a0 = corners[e], a1 = corners[(e + 1) % 4];
+                float len = Vector2.Distance(a0, a1);
+                Vector2 dir = (a1 - a0) / len;
+                for (float u = 0f; u < len - 0.01f; u += dash + gap)
+                {
+                    float l = Mathf.Min(dash, len - u);
+                    Vector2 c = a0 + dir * (u + l / 2f);
+                    bool alongX = Mathf.Abs(dir.x) > 0.5f;
+                    Placeholder.Box(cellMarker.transform, c.x, y, c.y, alongX ? l : w, 0.01f, alongX ? w : l, white, "Dash");
+                }
+            }
+        }
+
+        void OnDisable() { if (cellMarker != null) Destroy(cellMarker); cellMarker = null; cellMarkerKey = null; }
 
         // ---------------- main loop ----------------
         void Update()
@@ -304,7 +387,7 @@ namespace MonsterMindClone
             if (gm.mode == GameMode.Attack) gm.EndAttack();
             if (gm.mode == GameMode.Map) gm.CloseMap();
             foreach (var b in gm.home.buildings) if (b.IsDamaged) b.Repair();
-            if (gm.home.At(12, 11) == null) gm.home.Place(Catalog.Building("road"), 12, 11, true);
+            if (gm.home.At(GapX, GapZ) == null) gm.home.Place(Catalog.Building("road"), GapX, GapZ, true);
             if (raidApe != null) { gm.monsters.Remove(raidApe); Destroy(raidApe.gameObject); }
             Finish();
         }
@@ -447,9 +530,6 @@ namespace MonsterMindClone
                     ShowTray = true;
                     var hot = B("hot_dog");
                     if (hot != null) hot.incomeTimer = hot.def.incomeSeconds;
-                    // the monster's rampage tore up a piece of road
-                    var road = gm.home.At(12, 11);
-                    if (road != null && road.def.category == BuildingCategory.Road) gm.home.Remove(road);
                     gm.cam.focus = gm.home.townHall.Center;
                 },
                 say = "WE'RE RUNNING LOW ON CASH. COLLECT FROM THAT HOT DOG STAND BY CLICKING ON IT!",
@@ -459,33 +539,40 @@ namespace MonsterMindClone
             steps.Add(new Step
             {
                 say = "REMEMBER HOW I SAID TOWN HALLS ARE ESSENTIAL TO A FUNCTIONING CITY? WELL, THEY MUST BE CONNECTED WITH ROADS TOO.",
-                target = BuildTarget("Roads", "road", "cell:12,11"),
-                done = () => { var r = gm.home.At(12, 11); return r != null && r.def.category == BuildingCategory.Road; },
-                update = () => { if (gm.home.At(12, 11) != null && gm.build.state == BuildController.State.Placing) gm.build.Cancel(); },
+                enter = () =>
+                {
+                    // the monster's rampage tore up a piece of road: the hot dog stand is cut off from the Town Hall
+                    var road = gm.home.At(GapX, GapZ);
+                    if (road != null && road.def.category == BuildingCategory.Road) gm.home.Remove(road);
+                },
+                target = BuildTarget("Roads", "road", "cell:" + GapX + "," + GapZ),
+                done = () => { var r = gm.home.At(GapX, GapZ); return r != null && r.def.category == BuildingCategory.Road; },
+                update = () => { if (gm.home.At(GapX, GapZ) != null && gm.build.state == BuildController.State.Placing) gm.build.Cancel(); },
             });
             steps.Add(new Step
             {
-                enter = () => gm.build.Cancel(),
+                enter = () => { gm.build.Cancel(); nestsBefore = Count("machine_gun_nest"); },
                 say = "DEFENCE IS CRITICAL. BUILD A GUN NEST TO PROTECT OUR CITY!",
                 target = BuildTarget("Defense", "machine_gun_nest", "cell:15,14"),
-                done = () => B("machine_gun_nest") != null && !B("machine_gun_nest").destroyed,
+                done = () => Count("machine_gun_nest") > nestsBefore,
             });
             steps.Add(new Step
             {
                 sayFn = () =>
                 {
-                    var g = B("machine_gun_nest");
+                    var g = gm.home.At(15, 14);
                     float k = g == null || g.def.buildSeconds <= 0 ? 1f : 1f - g.buildRemaining / g.def.buildSeconds;
                     return k < 0.34f ? "STARTING..." : k < 0.67f ? "PRETTY QUICK..." : "COMING ALONG NICELY...";
                 },
                 target = () => "wait",
-                done = () => { var g = B("machine_gun_nest"); return g != null && g.IsBuilt; },
+                done = () => { var g = gm.home.At(15, 14); return g == null || g.IsBuilt; },
             });
             steps.Add(new Step
             {
                 say = "BUSINESSES AND WEAPONS NEED HIGH POPULATIONS, BUILD A BUNGALOW TO PROVIDE MORE!",
-                target = BuildTarget("Homes", "budget_bungalow", "cell:12,18"),
-                done = () => { int n = 0; foreach (var b in gm.home.buildings) if (b.def.id == "budget_bungalow") n++; return n >= 2; },
+                enter = () => { bungalowsBefore = Count("budget_bungalow"); },
+                target = BuildTarget("Homes", "budget_bungalow", "cell:15,11"),
+                done = () => Count("budget_bungalow") > bungalowsBefore,
             });
 
             // ---- 4. incoming attack + bomb ----

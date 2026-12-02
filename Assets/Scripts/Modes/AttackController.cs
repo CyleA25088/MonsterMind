@@ -53,16 +53,58 @@ namespace MonsterMindClone
             Placeholder.Prim(PrimitiveType.Cube, border.transform, new Vector3(-w / 2 - 0.1f, 0.02f, s / 2), new Vector3(w, 0.03f, s), c);
             Placeholder.Prim(PrimitiveType.Cube, border.transform, new Vector3(s + w / 2 + 0.1f, 0.02f, s / 2), new Vector3(w, 0.03f, s), c);
 
+            // Lane preview: a glowing see-through bar straight across town, with soft chevrons drifting along it.
+            // Built pointing along local +Z; the whole thing is turned to face the lane direction.
             lane = new GameObject("LanePreview");
             lane.transform.SetParent(t.root.transform, false);
             laneDots.Clear();
-            for (int i = 0; i < t.size + 4; i++)
+            laneLen = t.size + 2f;
+            LanePiece(new Vector3(0, 0.07f, laneLen / 2f), new Vector3(0.96f, 0.01f, laneLen), LaneTeal, 0.32f);
+            LanePiece(new Vector3(-0.47f, 0.075f, laneLen / 2f), new Vector3(0.07f, 0.01f, laneLen), LaneTeal, 0.6f);
+            LanePiece(new Vector3(0.47f, 0.075f, laneLen / 2f), new Vector3(0.07f, 0.01f, laneLen), LaneTeal, 0.6f);
+            int chevrons = Mathf.CeilToInt(laneLen / ChevronGap) + 1;
+            for (int i = 0; i < chevrons; i++)
             {
-                var dot = Placeholder.Prim(PrimitiveType.Cube, lane.transform, Vector3.zero, new Vector3(0.35f, 0.04f, 0.35f), c, "LaneDot");
-                dot.transform.localRotation = Quaternion.Euler(0, 45, 0);
-                laneDots.Add(dot);
+                var ch = new GameObject("Chevron");
+                ch.transform.SetParent(lane.transform, false);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    var arm = LanePiece(Vector3.zero, new Vector3(0.09f, 0.01f, 0.42f), Color.white, 0.5f);
+                    arm.transform.SetParent(ch.transform, false);
+                    arm.transform.localPosition = new Vector3(side * 0.13f, 0.08f, -0.13f);
+                    arm.transform.localRotation = Quaternion.Euler(0, -side * 45f, 0);
+                }
+                laneDots.Add(ch);
             }
             lane.SetActive(false);
+        }
+
+        static readonly Color LaneTeal = new Color(0.25f, 0.95f, 0.78f);
+        const float ChevronGap = 1.6f, ChevronSpeed = 2.2f;
+        float laneLen;
+        static Material laneMat;
+        static MaterialPropertyBlock laneMpb;
+
+        GameObject LanePiece(Vector3 pos, Vector3 size, Color c, float alpha)
+        {
+            if (laneMat == null)
+            {
+                var sh = Resources.Load<Shader>("MonsterMindUI/MonsterMindGhost");
+                if (sh == null) sh = Shader.Find("MonsterMind/Ghost");
+                if (sh != null) laneMat = new Material(sh);
+                laneMpb = new MaterialPropertyBlock();
+            }
+            var go = Placeholder.Prim(PrimitiveType.Cube, lane.transform, pos, size, c, "LaneGlow");
+            var r = go.GetComponent<Renderer>();
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            if (laneMat != null)
+            {
+                r.sharedMaterial = laneMat;
+                laneMpb.SetColor("_Color", new Color(c.r, c.g, c.b, alpha));
+                r.SetPropertyBlock(laneMpb);
+            }
+            return go;
         }
 
         public void Cleanup()
@@ -147,7 +189,9 @@ namespace MonsterMindClone
 
             Vector3 w = Vector3.zero, spawn = Vector3.zero, dir = Vector3.zero;
             bool haveLane = false, showOnly = false;
-            if (!InputShim.PointerOverUI && gm.cam.ScreenToGround(InputShim.MousePosition, out w))
+            // only show the lane bar while you're holding a monster you actually have
+            bool armed = selectedMonster != null && gm.state.GetMonster(selectedMonster) > 0;
+            if (armed && !InputShim.PointerOverUI && gm.cam.ScreenToGround(InputShim.MousePosition, out w))
                 haveLane = LaneFromPoint(town, w, out spawn, out dir);
 
             // Tutorial: always show the lane we want the player to use.
@@ -165,8 +209,21 @@ namespace MonsterMindClone
             if (haveLane)
             {
                 Vector3 local = spawn - town.root.transform.position;
+                // start the bar at the town's edge so it runs exactly across
+                lane.transform.localPosition = new Vector3(local.x, 0, local.z) + dir * 0.5f;
+                lane.transform.localRotation = Quaternion.LookRotation(dir);
+                // chevrons drift along the lane, fading in and out at the ends
+                float off = (Time.time * ChevronSpeed) % ChevronGap;
                 for (int i = 0; i < laneDots.Count; i++)
-                    laneDots[i].transform.localPosition = local + dir * i + Vector3.up * 0.06f;
+                {
+                    float z = off + (i - 1) * ChevronGap;
+                    bool on = z > 0.1f && z < laneLen - 0.1f;
+                    laneDots[i].SetActive(on);
+                    if (!on) continue;
+                    float edge = Mathf.Clamp01(Mathf.Min(z, laneLen - z) / 1.2f);
+                    laneDots[i].transform.localPosition = new Vector3(0, 0, z);
+                    laneDots[i].transform.localScale = Vector3.one * Mathf.Lerp(0.4f, 1f, edge);
+                }
             }
 
             if (!InputShim.LeftDown || InputShim.PointerOverUI) return;
@@ -188,7 +245,11 @@ namespace MonsterMindClone
             if (!started) startedAt = Time.time;
             started = true;
             if (gm.state.GetMonster(selectedMonster) <= 0)
+            {
+                // used the last one: switch to another monster you have, or put it down if you're out
+                selectedMonster = null;
                 foreach (var m in gm.state.monsters) if (m.count > 0) { selectedMonster = m.id; break; }
+            }
         }
 
         public void Finish()

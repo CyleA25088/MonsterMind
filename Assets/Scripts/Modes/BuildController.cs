@@ -133,6 +133,13 @@ namespace MonsterMindClone
                         if (gm.signEditing) { gm.EndSignEdit(); break; }
                         if (!Tutorial.Active && home.PointOnSign(world)) { gm.BeginSignEdit(); break; }
                         var c = home.WorldToCell(world);
+                        // clicking the darker land outside town: offer to buy more
+                        if (!Tutorial.Active && !home.InArea(c.x, c.y) && c.x > home.areaMin - 8 && c.y > home.areaMin - 8 && c.x < home.areaMax + 8 && c.y < home.areaMax + 8)
+                        {
+                            gm.selected = null;
+                            if (gm.CanExpandLand) gm.ui.AskExpand(world); else gm.Toast("Your town can't grow any bigger!");
+                            break;
+                        }
                         var b = home.At(c.x, c.y);
                         if (Tutorial.Restricting && (b == null || !Tutorial.AllowSelect(b))) { Tutorial.Whoa(); break; }
                         if (b != null && b.IncomeReady) { gm.Collect(b); gm.selected = null; }

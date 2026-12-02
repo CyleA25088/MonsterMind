@@ -44,6 +44,8 @@ namespace MonsterMindClone
         public string townName = "Blowout";
         /// <summary>0 = older save (no tutorial), 1 = tutorial in progress, 2 = tutorial done.</summary>
         public int tutorial;
+        /// <summary>How many times the town's land has been expanded (each adds 2 cells on every side).</summary>
+        public int landExpansions;
 
         public int GetMonster(string id)
         {

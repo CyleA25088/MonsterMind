@@ -231,7 +231,7 @@ namespace MonsterMindClone
                     DrawTopHud(false);
                     if (!tutOn || tut.ShowTray) { DrawTray(); DrawSideButtons(); }
                     else if (tut.ShowFriendsBar) DrawFriendsBar();
-                    if (scrapAsk == null) DrawSelection();
+                    if (scrapAsk == null && !expandAsk) DrawSelection();
                     DrawGuide();
                     if (!tutOn || tut.ShowGlobe) DrawGlobe();
                     if (tutOn && tut.ShowMission) DrawMissionIcon();
@@ -262,6 +262,7 @@ namespace MonsterMindClone
                 if (Click(devBtn, "menu:devtoggle")) devOpen = !devOpen;
             }
             if (scrapAsk != null) DrawScrapConfirm();
+            if (expandAsk) DrawExpandConfirm();
             if (devOpen) DrawDevMenu();
             DrawToasts();
 
@@ -577,7 +578,7 @@ namespace MonsterMindClone
         /// <summary>Developer tools. Toggle with F1, the DEV button (bottom-left) or the wrench in settings.</summary>
         void DrawDevMenu()
         {
-            var r = new Rect(8, 118, 214, 486);
+            var r = new Rect(8, 112, 214, 514);
             Fill(new Rect(r.x + 4, r.y + 4, r.width, r.height), new Color(0, 0, 0, 0.35f), 10);
             Fill(r, new Color(0.08f, 0.09f, 0.1f, 0.94f), 10);
             Border(r, Hex("F2C230"), Vector4.one * 2, Vector4.one * 10);
@@ -615,6 +616,7 @@ namespace MonsterMindClone
             {
                 if (Tutorial.Active) Tutorial.I.Skip(); else { gm.ResetSave(); devOpen = false; }
             }
+            if (item("floppy-disk", "Export town to code")) { string exportedTo = TownExporter.Export(gm.ActiveTown ?? gm.home); gm.Toast("Exported (also copied to clipboard)"); Debug.Log(exportedTo); }
             if (item("floppy-disk", "Save now")) { gm.Save(); gm.Toast("Saved!"); }
             if (item("rotate-left", "Reset save")) { gm.ResetSave(); devOpen = false; }
             Text(new Rect(r.x + 10, r.yMax - 22, r.width - 20, 18), "F1 toggles this menu", 11, new Color(1, 1, 1, 0.45f), TextAnchor.MiddleLeft);
@@ -1323,6 +1325,41 @@ namespace MonsterMindClone
         }
 
         Building scrapAsk;   // building waiting on the "Sell for scrap?" box
+        bool expandAsk;      // "Expand" bubble open
+        Vector3 expandAt;    // ground point that was clicked (the bubble points at it)
+
+        public void AskExpand(Vector3 world) { expandAsk = true; expandAt = world; }
+
+        /// <summary>The original's EXPAND bubble: white tooltip with a grey header, the new size, and a
+        /// Monsterbucks and a Credits buy pill, with a little tail pointing at the spot you clicked.</summary>
+        void DrawExpandConfirm()
+        {
+            if (gm.mode != GameMode.Home || !gm.CanExpandLand) { expandAsk = false; return; }
+            bool vis;
+            Vector2 p = gm.cam.WorldToGui(expandAt, out vis) / scale;
+            const float w = 110, h = 104;
+            var r = new Rect(Mathf.Clamp(p.x - w / 2, 4, W - w - 4), Mathf.Clamp(p.y - h - 22, 4, H - h - 30), w, h);
+
+            // click anywhere else closes it
+            var e = Event.current;
+            if (e.type == EventType.MouseDown && !r.Contains(e.mousePosition)) { expandAsk = false; return; }
+            Block(r);
+
+            Fill(new Rect(r.x + 3, r.y + 3, w, h), new Color(0, 0, 0, 0.35f), 6);
+            Box(r, Color.white, Hex("3C3C3C"), 2, 6);
+            // tail
+            float tx = Mathf.Clamp(p.x, r.x + 14, r.xMax - 14);
+            for (int i = 0; i < 10; i++) Fill(new Rect(tx - 10 + i, r.yMax - 1 + i, 20 - i * 2, 1.2f), Color.white);
+            Fill(new Rect(r.x + 2, r.y + 2, w - 4, 20), Hex("E9E9E9"), new Vector4(5, 5, 0, 0));
+            Text(new Rect(r.x, r.y + 2, w, 20), "EXPAND", 13, Ink, TextAnchor.MiddleCenter, true);
+            int next = Mathf.Min(gm.home.size, gm.LandSize + GameManager.LandStep);
+            Text(new Rect(r.x, r.y + 24, w, 20), next + "X" + next, 14, Ink, TextAnchor.MiddleCenter, true);
+
+            if (Pill(new Rect(r.x + 10, r.y + 48, w - 20, 22), BuyFill, BuyEdge, "coins", GameManager.LandPrice.ToString(), gm.state.coins >= GameManager.LandPrice, "expand:coins"))
+                { if (gm.ExpandLand(false)) expandAsk = false; }
+            if (Pill(new Rect(r.x + 10, r.y + 74, w - 20, 22), MbFill, MbEdge, "money-check-dollar", GameManager.LandPriceCredits.ToString(), gm.state.bucks >= GameManager.LandPriceCredits, "expand:credits"))
+                { if (gm.ExpandLand(true)) expandAsk = false; }
+        }
 
         /// <summary>The "SELL FOR SCRAP?" confirm box: parchment card, money + amount, CANCEL / SCRAP, round close button.</summary>
         void DrawScrapConfirm()
@@ -1538,7 +1575,7 @@ namespace MonsterMindClone
             foreach (var m in Catalog.Monsters)
             {
                 int n = gm.state.GetMonster(m.id);
-                if (n <= 0 && a.selectedMonster != m.id) continue;
+                if (n <= 0) continue;   // only monsters you actually have
                 if (k >= 5) break;
                 var r = new Rect(ox + 52 + k * 113, py + 12, CardW, 106);
                 Color cc = k % 2 == 0 ? CardA : CardB;
@@ -1548,7 +1585,7 @@ namespace MonsterMindClone
                 if (thumb != null) GUI.DrawTexture(new Rect(r.x + 4, r.y + 4, r.width - 8, 80), thumb, ScaleMode.ScaleToFit);
                 CountBadge(new Vector2(r.x, r.y), n, cc);
                 Text(new Rect(r.x, r.yMax - 22, r.width, 20), m.name.ToUpper(), 12, Ink, TextAnchor.MiddleCenter, true);
-                if (Click(r, "mcard:" + m.id)) a.selectedMonster = m.id;
+                if (Click(r, "mcard:" + m.id)) a.selectedMonster = a.selectedMonster == m.id ? null : m.id;   // click again to put it down
                 k++;
             }
             if (k == 0) Text(new Rect(ox, py + 40, PanelW, 30), "NO MONSTERS LEFT", 18, new Color(0, 0, 0, 0.5f), TextAnchor.MiddleCenter, true);

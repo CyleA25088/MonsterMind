@@ -1,0 +1,44 @@
+// ==============================================================
+// MonsterMind town export: "Home"  (2026-12-02 00:53)
+// Paste the body into Town.CreateStarterHome() in Assets/Scripts/World/Town.cs.
+// Coordinates are (x, z) of each building's corner cell.
+// ==============================================================
+var t = new Town("Home", 30, true);
+var road = Catalog.Building("road");
+
+// ---------- Town Hall (1) ----------
+t.Place(Catalog.Building("town_hall"), 13, 13, true);
+
+// ---------- Roads (19) ----------
+for (int x = 11; x <= 14; x++) t.Place(road, x, 10, true);
+for (int x = 11; x <= 14; x++) t.Place(road, x, 12, true);
+for (int x = 11; x <= 14; x++) t.Place(road, x, 16, true);
+for (int z = 13; z <= 15; z++) t.Place(road, 12, z, true);
+for (int z = 17; z <= 18; z++) t.Place(road, 14, z, true);
+t.Place(road, 11, 11, true);
+t.Place(road, 14, 11, true);
+
+// ---------- Homes (2) ----------
+t.Place(Catalog.Building("budget_bungalow"), 12, 17, true);
+
+t.Place(Catalog.Building("humble_home"), 11, 17, true);
+
+// ---------- Shops (3) ----------
+t.Place(Catalog.Building("diner"), 12, 11, true);
+
+t.Place(Catalog.Building("hot_dog"), 15, 18, true);
+
+t.Place(Catalog.Building("news_stand"), 10, 16, true);
+
+// ---------- Defenses (1) ----------
+t.Place(Catalog.Building("machine_gun_nest"), 10, 14, true);
+
+// ---------- Trees and decorations (3) ----------
+t.Place(Catalog.Building("cherry_tree"), 12, 9, true);
+
+t.Place(Catalog.Building("oak_tree"), 10, 12, true);
+
+t.Place(Catalog.Building("pine_tree"), 10, 18, true);
+
+t.RecomputeRoads();
+return t;

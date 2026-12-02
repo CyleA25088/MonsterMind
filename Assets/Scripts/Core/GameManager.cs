@@ -82,6 +82,7 @@ namespace MonsterMindClone
                 home = Town.CreateStarterHome();
             }
 
+            ApplyLand();
             build = gameObject.AddComponent<BuildController>();
             attack = gameObject.AddComponent<AttackController>();
             ui = gameObject.AddComponent<GameUI>();
@@ -626,10 +627,39 @@ namespace MonsterMindClone
             home.Dispose();
             state = new PlayerState { tutorial = 1 };
             home = Town.CreateStarterHome();
+            ApplyLand();
             selected = null;
             build.Cancel();
             cam.Focus(home);
             Tutorial.I.Begin();
+        }
+
+        // ---------- land ----------
+        public const int StartLand = 20, LandStep = 4, LandPrice = 1000000, LandPriceCredits = 29 /* from the original screenshot */;
+        public int LandSize { get { return Mathf.Min(home != null ? home.size : 30, StartLand + LandStep * state.landExpansions); } }
+        public bool CanExpandLand { get { return home != null && LandSize < home.size; } }
+
+        void ApplyLand() { if (home != null) home.SetArea(LandSize); }
+
+        /// <summary>Buy 2 more cells of land on every side: 1,000,000 Monsterbucks or 29 Credits.</summary>
+        public bool ExpandLand(bool credits)
+        {
+            if (!CanExpandLand) { Toast("Your town can't grow any bigger!"); return false; }
+            if (credits)
+            {
+                if (state.bucks < LandPriceCredits) { Toast("Not enough Credits!"); return false; }
+                state.bucks -= LandPriceCredits;
+            }
+            else
+            {
+                if (state.coins < LandPrice) { Toast("Not enough Monsterbucks!"); return false; }
+                state.coins -= LandPrice;
+            }
+            state.landExpansions++;
+            ApplyLand();
+            Save();
+            Toast("Your town grew! New land to build on.");
+            return true;
         }
 
         void OnApplicationPause(bool paused) { if (paused && mode == GameMode.Home && !Tutorial.Active) Save(); }

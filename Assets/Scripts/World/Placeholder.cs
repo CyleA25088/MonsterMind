@@ -34,10 +34,17 @@ namespace MonsterMindClone
             if (mats.TryGetValue(c, out m) && m != null) return m;
             if (baseMat == null)
             {
-                // Use whatever default lit material the active render pipeline gives primitives (Built-in, URP or HDRP).
-                var tmp = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                baseMat = tmp.GetComponent<Renderer>().sharedMaterial;
-                Kill(tmp);
+                // A real material asset kept in Resources, so its shader is packed into builds (WebGL etc.).
+                // MonsterMind > Build Setup creates it automatically in the editor.
+                baseMat = Resources.Load<Material>("MonsterMindUI/MonsterMindBase");
+                if (baseMat == null)
+                {
+                    // Editor fallback: the pipeline's default primitive material. (In a build this one can be stripped -> pink.)
+                    var tmp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    baseMat = tmp.GetComponent<Renderer>().sharedMaterial;
+                    Kill(tmp);
+                    Debug.LogWarning("MonsterMind: Resources/MonsterMindUI/MonsterMindBase.mat is missing - builds will show pink. Run MonsterMind > Build Setup.");
+                }
             }
             m = new Material(baseMat) { color = c };
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.15f);
@@ -65,7 +72,7 @@ namespace MonsterMindClone
             return go;
         }
 
-        static GameObject Box(Transform p, float x, float y, float z, float sx, float sy, float sz, Color c, string n = null)
+        public static GameObject Box(Transform p, float x, float y, float z, float sx, float sy, float sz, Color c, string n = null)
         {
             return Prim(PrimitiveType.Cube, p, new Vector3(x, y, z), new Vector3(sx, sy, sz), c, n);
         }
@@ -673,17 +680,37 @@ namespace MonsterMindClone
                     break;
 
                 case "diner":
-                    var body = Prim(PrimitiveType.Capsule, t, new Vector3(0, 0.28f, 0.25f), new Vector3(0.55f, 0.75f, 0.55f), new Color(0.82f, 0.85f, 0.88f), "Body");
+                {
+                    // 2x1: a long silver rail-car diner on a concrete lot, blue window band,
+                    // a slanted roof sign with orange/yellow neon zigzags, and a patio umbrella at each end
+                    Color silver = new Color(0.78f, 0.8f, 0.84f), silverD = new Color(0.55f, 0.58f, 0.63f);
+                    Box(t, 0, 0.02f, 0, 1.94f, 0.04f, 0.94f, new Color(0.72f, 0.72f, 0.69f), "Lot");
+                    Box(t, 0, 0.07f, 0.02f, 1.3f, 0.06f, 0.5f, new Color(0.25f, 0.27f, 0.3f), "Base");
+                    var body = Prim(PrimitiveType.Capsule, t, new Vector3(0, 0.27f, 0.02f), new Vector3(0.46f, 0.68f, 0.46f), silver, "Body");
                     body.transform.localRotation = Quaternion.Euler(0, 0, 90);
-                    body.transform.localScale = new Vector3(0.5f, 0.8f, 0.6f);
-                    Box(t, 0, 0.28f, -0.05f, 1.4f, 0.14f, 0.02f, Glass, "Windows");
-                    Box(t, 0, 0.12f, -0.05f, 1.45f, 0.06f, 0.03f, new Color(0.3f, 0.75f, 0.85f), "Stripe");
-                    Box(t, 0, 0.75f, 0.35f, 0.9f, 0.3f, 0.05f, new Color(0.95f, 0.45f, 0.2f), "Sign");
-                    Label(t, "DINER", new Vector3(0, 0.75f, 0.31f), 0.02f, Color.white);
-                    Car(t, -0.55f, -0.55f, new Color(0.9f, 0.55f, 0.65f), 90);
-                    Car(t, 0.0f, -0.55f, new Color(0.3f, 0.75f, 0.85f), 90);
-                    Umbrella(t, 0.6f, -0.6f, new Color(0.85f, 0.2f, 0.15f));
+                    Box(t, 0, 0.42f, 0.02f, 1.2f, 0.06f, 0.4f, silverD, "RoofRib");
+                    Box(t, 0, 0.27f, -0.21f, 1.05f, 0.12f, 0.02f, Glass, "Windows");
+                    for (int i = 0; i < 6; i++) Box(t, -0.45f + i * 0.18f, 0.27f, -0.222f, 0.02f, 0.12f, 0.01f, silver, "Mullion");
+                    Box(t, 0, 0.16f, -0.215f, 1.2f, 0.04f, 0.02f, new Color(0.25f, 0.7f, 0.85f), "Stripe");
+                    Box(t, 0.6f, 0.2f, -0.2f, 0.12f, 0.2f, 0.03f, new Color(0.85f, 0.2f, 0.15f), "Door");
+                    // roof sign, tilted back a little, with neon zigzags
+                    var sign = new GameObject("Sign").transform;
+                    sign.SetParent(t, false);
+                    sign.localPosition = new Vector3(0, 0.62f, 0.06f);
+                    sign.localRotation = Quaternion.Euler(-20, 0, 0);
+                    Box(sign, 0, 0, 0, 0.95f, 0.26f, 0.04f, new Color(0.93f, 0.9f, 0.82f), "Board");
+                    Box(sign, 0, 0, 0.005f, 0.99f, 0.3f, 0.03f, silverD, "Frame");
+                    for (int i = 0; i < 5; i++)
+                    {
+                        var zig = Box(sign, -0.36f + i * 0.18f, 0, -0.025f, 0.05f, 0.24f, 0.01f, i % 2 == 0 ? new Color(0.97f, 0.5f, 0.12f) : new Color(1f, 0.82f, 0.2f), "Neon");
+                        zig.transform.localRotation = Quaternion.Euler(0, 0, i % 2 == 0 ? 35f : -35f);
+                    }
+                    Box(sign, -0.25f, -0.17f, 0, 0.03f, 0.1f, 0.03f, silverD, "SignLeg");
+                    Box(sign, 0.25f, -0.17f, 0, 0.03f, 0.1f, 0.03f, silverD, "SignLeg");
+                    Umbrella(t, -0.82f, -0.28f, new Color(0.85f, 0.2f, 0.15f));
+                    Umbrella(t, 0.82f, 0.28f, new Color(0.85f, 0.2f, 0.15f));
                     break;
+                }
 
                 case "barbers":
                     Box(t, 0, 0.32f, 0.08f, 0.8f, 0.6f, 0.7f, d.color, "Shop");
@@ -1051,6 +1078,22 @@ namespace MonsterMindClone
         /// The destroyed version of a building: its own model, charred black, partly collapsed, burning and smoking
         /// (like the original). Custom wreck art: Resources/MonsterMindArt/&lt;id&gt;_destroyed.prefab.
         /// </summary>
+        /// <summary>
+        /// The pieces of a model that can crack, tilt and collapse. For code-built models that's the direct children;
+        /// for prefabs (which often wrap everything in one or two extra objects) it digs down to the individual
+        /// mesh pieces, so a prefab building breaks apart properly instead of staying whole with fire on top.
+        /// </summary>
+        static List<Transform> BreakableParts(Transform model)
+        {
+            var parts = new List<Transform>();
+            foreach (Transform c in model) parts.Add(c);
+            if (parts.Count >= 4) return parts;
+            parts.Clear();
+            foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+                if (r.transform != model && r.GetComponent<TextMesh>() == null) parts.Add(r.transform);
+            return parts;
+        }
+
         public static GameObject Ruin(BuildingDef d, Transform parent, int roadMask = 0)
         {
             var custom = TryArt(d.id + "_destroyed", parent);
@@ -1065,8 +1108,7 @@ namespace MonsterMindClone
             if (!road)
             {
                 // collapse: everything above the ground plate sags, tilts and shifts a little
-                var parts = new List<Transform>();
-                foreach (Transform part in model.transform) parts.Add(part);
+                var parts = BreakableParts(model.transform);
                 foreach (var part in parts)
                 {
                     string n = part.name;
@@ -1124,8 +1166,7 @@ namespace MonsterMindClone
             var custom = TryArt(d.id + "_damaged" + stage, parent);
             if (custom != null) return custom;
             var model = BuildingModel(d, parent, roadMask);
-            var parts = new List<Transform>();
-            foreach (Transform part in model.transform) parts.Add(part);
+            var parts = BreakableParts(model.transform);
             float frac = stage == 1 ? 0.25f : 0.55f;
             float tilt = stage == 1 ? 8f : 18f;
             foreach (var part in parts)
@@ -1332,12 +1373,14 @@ namespace MonsterMindClone
         public const float SignSpacing = 1.25f;
 
         /// <summary>Hollywood-style letters on the hill behind town. withCaret adds a blinking text cursor at the end.</summary>
-        public static GameObject TownSign(Transform townRoot, string name, int size, bool withCaret = false)
+        /// <summary>Big letters on the hill, centred on centerX, standing just beyond the far edge (edgeZ) of the town.</summary>
+        public static GameObject TownSign(Transform townRoot, string name, float centerX, float edgeZ, bool withCaret = false)
         {
             var root = new GameObject("TownSign").transform;
             root.SetParent(townRoot, false);
             string text = (name ?? "").ToUpperInvariant();
-            float startX = 0.5f;
+            int size = Mathf.RoundToInt(edgeZ);
+            float startX = centerX - (text.Length - 1) * SignSpacing * 0.5f;
             Color face = new Color(0.93f, 0.84f, 0.8f), side = new Color(0.55f, 0.45f, 0.42f);
             for (int i = 0; i < text.Length; i++)
             {
