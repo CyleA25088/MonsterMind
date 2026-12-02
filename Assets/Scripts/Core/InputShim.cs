@@ -54,6 +54,9 @@ namespace MonsterMindClone
             }
         }
         public static bool CancelDown { get { return KD(Key.Escape); } }
+        /// <summary>Any key, mouse button or touch went down this frame (used to unlock browser audio).</summary>
+        public static bool AnyDown { get { return (Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame) || LeftDown || RightDown
+            || (Touchscreen.current != null && Touchscreen.current.primaryTouch.press.wasPressedThisFrame); } }
 #else
         public static Vector2 MousePosition { get { return Input.mousePosition; } }
         public static bool LeftDown { get { return Input.GetMouseButtonDown(0); } }
@@ -79,6 +82,8 @@ namespace MonsterMindClone
             }
         }
         public static bool CancelDown { get { return Input.GetKeyDown(KeyCode.Escape); } }
+        /// <summary>Any key, mouse button or touch went down this frame (used to unlock browser audio).</summary>
+        public static bool AnyDown { get { return Input.anyKeyDown || Input.touchCount > 0; } }
 #endif
     }
 }

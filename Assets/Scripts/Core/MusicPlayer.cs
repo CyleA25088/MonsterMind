@@ -32,7 +32,14 @@ namespace MonsterMindClone
             set { PlayerPrefs.SetInt("mm_music_muted", value ? 1 : 0); }
         }
 
-        float Target { get { return Muted ? 0f : Volume; } }
+        float Target { get { return Muted ? 0f : Volume * startGain; } }
+
+        // Gentle start: the music swells in over a few seconds when the game opens instead of blasting in.
+        // Browsers keep a page silent until you first click or press a key, so in a web build the swell waits
+        // for that first input (and the song restarts from the top) - otherwise it would jump in mid-song.
+        const float StartSwell = 4f;
+        float startGain;
+        bool swelling;
 
         void Awake()
         {
@@ -65,6 +72,17 @@ namespace MonsterMindClone
         {
             var gm = GameManager.I;
             if (gm == null) return;
+
+            if (!swelling)
+            {
+                bool web = Application.platform == RuntimePlatform.WebGLPlayer;
+                if (!web || InputShim.AnyDown)
+                {
+                    swelling = true;
+                    if (web && current != null && current.clip != null) { current.time = 0f; if (!current.isPlaying) current.Play(); }
+                }
+            }
+            if (swelling) startGain = Mathf.MoveTowards(startGain, 1f, Time.unscaledDeltaTime / StartSwell);
 
             var want = UnderAttack(gm) ? AttackTracks : HomeTracks;
             if (want != playlist)
