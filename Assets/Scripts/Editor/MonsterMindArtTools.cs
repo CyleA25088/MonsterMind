@@ -32,6 +32,76 @@ namespace MonsterMindClone.EditorTools
         [MenuItem("MonsterMind/Make Editable Prefabs/Monsters")]
         static void Monsters() { MakeMonsters(false); }
 
+        /// <summary>
+        /// Roads and sandbag walls: one prefab per shape (single, end, straight, corner, tee, cross), each drawn in the
+        /// standard direction, plus a version for every damage stage. The game turns each piece to fit its neighbours.
+        /// </summary>
+        [MenuItem("MonsterMind/Make Editable Prefabs/Roads and Walls (every shape and stage)")]
+        static void Joinables()
+        {
+            if (Application.isPlaying) { EditorUtility.DisplayDialog("MonsterMind", "Stop Play mode first (press the Play button again), then try this.", "OK"); return; }
+            int made = 0, skipped = 0;
+            string first = null;
+            foreach (var d in Catalog.Buildings)
+            {
+                if (!Placeholder.Joins(d)) continue;
+                for (int s = 0; s < Placeholder.JoinShapes.Length; s++)
+                {
+                    int mask = Placeholder.JoinShapeMasks[s];
+                    string baseId = d.id + "_" + Placeholder.JoinShapes[s];
+                    // intact
+                    if (MakeOne(baseId, h => Placeholder.BuildingModel(d, h, mask, false), ref made, ref skipped, ref first)) { }
+                    // damage stages (roads go straight from fine to destroyed)
+                    if (d.category != BuildingCategory.Road)
+                        for (int stage = 1; stage <= 2; stage++)
+                        {
+                            int st = stage;
+                            MakeOne(baseId + "_damaged" + st, h => Placeholder.Damaged(d, h, mask, st), ref made, ref skipped, ref first);
+                        }
+                    MakeOne(baseId + "_destroyed", h => Placeholder.Ruin(d, h, mask), ref made, ref skipped, ref first);
+                }
+            }
+            Finish(made, skipped, first);
+        }
+
+        /// <summary>
+        /// Every other building: &lt;id&gt;_damaged1, &lt;id&gt;_damaged2 and &lt;id&gt;_destroyed, made from its current look
+        /// (your edited prefab if you have one), so you can hand-tune how it breaks.
+        /// </summary>
+        [MenuItem("MonsterMind/Make Editable Prefabs/Damage Stages (all buildings)")]
+        static void DamageStages()
+        {
+            if (Application.isPlaying) { EditorUtility.DisplayDialog("MonsterMind", "Stop Play mode first (press the Play button again), then try this.", "OK"); return; }
+            int made = 0, skipped = 0;
+            string first = null;
+            foreach (var d in Catalog.Buildings)
+            {
+                if (Placeholder.Joins(d) || d.trap) continue;
+                for (int stage = 1; stage <= 2; stage++)
+                {
+                    int st = stage;
+                    MakeOne(d.id + "_damaged" + st, h => Placeholder.Damaged(d, h, 0, st), ref made, ref skipped, ref first);
+                }
+                MakeOne(d.id + "_destroyed", h => Placeholder.Ruin(d, h, 0), ref made, ref skipped, ref first);
+            }
+            Finish(made, skipped, first);
+        }
+
+        /// <summary>Builds one model and saves it as Resources/MonsterMindArt/&lt;name&gt;.prefab (never overwrites).</summary>
+        static bool MakeOne(string name, System.Func<Transform, GameObject> build, ref int made, ref int skipped, ref string first)
+        {
+            string path = Root + "/" + name + ".prefab";
+            if (File.Exists(path)) { skipped++; return false; }
+            var holder = new GameObject("tmp");
+            var model = build(holder.transform);
+            if (model == null) { Object.DestroyImmediate(holder); return false; }
+            Save(model, name, path);
+            Object.DestroyImmediate(holder);
+            made++;
+            if (first == null) first = path;
+            return true;
+        }
+
         [MenuItem("MonsterMind/Make Editable Prefabs/Everything")]
         static void All() { MakeBuildings(d => true, false); MakeMonsters(false); }
 
@@ -115,7 +185,7 @@ namespace MonsterMindClone.EditorTools
             string first = null;
             foreach (var d in Catalog.Buildings)
             {
-                if (d.category == BuildingCategory.Road || !filter(d)) continue;
+                if (Placeholder.Joins(d) || !filter(d)) continue;   // roads/walls: see "Roads and Walls"
                 string path = Root + "/" + d.id + ".prefab";
                 if (!overwrite && File.Exists(path)) { skipped++; continue; }
                 var holder = new GameObject("tmp");
@@ -180,9 +250,22 @@ namespace MonsterMindClone.EditorTools
             {
                 var mesh = mf.sharedMesh;
                 if (mesh == null || !string.IsNullOrEmpty(AssetDatabase.GetAssetPath(mesh))) continue;
-                string meshPath = Root + "/Meshes/" + mesh.name + ".asset";
-                var existing = AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
-                if (existing == null) { AssetDatabase.CreateAsset(mesh, meshPath); existing = mesh; }
+                Mesh existing;
+                if (mesh == MeshKit.Cone || mesh == MeshKit.Prism)
+                {
+                    // shared helper shapes: one asset for everyone
+                    string meshPath = Root + "/Meshes/" + mesh.name + ".asset";
+                    existing = AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
+                    if (existing == null) { AssetDatabase.CreateAsset(mesh, meshPath); existing = mesh; }
+                }
+                else
+                {
+                    // one-off generated meshes (road surfaces, curbs...): each prefab gets its own copy
+                    string meshPath = AssetDatabase.GenerateUniqueAssetPath(Root + "/Meshes/" + id + "_" + mesh.name + ".asset");
+                    existing = Object.Instantiate(mesh);
+                    existing.name = mesh.name;
+                    AssetDatabase.CreateAsset(existing, meshPath);
+                }
                 mf.sharedMesh = existing;
             }
 
