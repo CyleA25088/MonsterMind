@@ -1,0 +1,638 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace MonsterMindClone
+{
+    public enum GameMode { Home, Map, Attack }
+
+    /// <summary>
+    /// Root of the game. Boots itself automatically when you press Play in any scene
+    /// (or add it to a GameObject yourself). Owns the player state, the towns and the mode switching.
+    /// </summary>
+    public class GameManager : MonoBehaviour
+    {
+        public static GameManager I;
+
+        /// <summary>Set false if you want to place the GameManager in a scene manually.</summary>
+        public static bool AutoBoot = true;
+
+        public PlayerState state;
+        public Town home;
+        public Town enemy;
+        public GameMode mode = GameMode.Home;
+        public readonly List<Monster> monsters = new List<Monster>();
+
+        /// <summary>Speeds up construction and income (debug / testing). Combat always runs in real time.</summary>
+        public float SimSpeed = 1f;
+
+        public IsoCamera cam;
+        public BuildController build;
+        public AttackController attack;
+        public GameUI ui;
+        public MusicPlayer music;
+
+        public Building selected;
+
+        // Raids on your town
+        public bool raidActive;
+        float raidElapsed;
+        int raidKills;
+
+        float autosave = 30f;
+
+        public Town ActiveTown { get { return mode == GameMode.Attack ? enemy : home; } }
+        public int PopAvailable { get { return home.PopulationTotal - home.PopulationUsed; } }
+
+        // ---------- Floating text & toasts (drawn by GameUI) ----------
+        public class FloatText { public Vector3 pos; public string text; public Color color; public float t; }
+        public readonly List<FloatText> floats = new List<FloatText>();
+        public readonly List<KeyValuePair<string, float>> toasts = new List<KeyValuePair<string, float>>();
+
+        public void AddFloat(Vector3 pos, string text, Color c) { floats.Add(new FloatText { pos = pos, text = text, color = c }); }
+        public void Toast(string msg) { toasts.Add(new KeyValuePair<string, float>(msg, Time.time + 3.5f)); }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Boot()
+        {
+            if (!AutoBoot || I != null) return;
+            new GameObject("MonsterMind").AddComponent<GameManager>();
+        }
+
+        void Awake()
+        {
+            if (I != null && I != this) { Destroy(gameObject); return; }
+            I = this;
+            SetupScene();
+
+            state = PlayerState.Load();
+            bool newGame = state == null || state.buildings.Count == 0 || state.tutorial == 1; // quitting mid-tutorial restarts it
+            if (!newGame)
+            {
+                foreach (var mc in state.monsters) mc.id = Catalog.ResolveId(mc.id);
+                float offline = state.OfflineSeconds();
+                home = new Town("Home", 30, true);
+                home.Deserialize(state.buildings, offline);
+                if (home.townHall == null) { home.Dispose(); home = Town.CreateStarterHome(); }
+                home.SetSign(state.townName, false);
+                if (offline > 60) Toast("Welcome back! Your shops kept earning while you were away.");
+            }
+            else
+            {
+                state = new PlayerState { tutorial = 1 };
+                home = Town.CreateStarterHome();
+            }
+
+            build = gameObject.AddComponent<BuildController>();
+            attack = gameObject.AddComponent<AttackController>();
+            ui = gameObject.AddComponent<GameUI>();
+            gameObject.AddComponent<Tutorial>();
+            music = gameObject.AddComponent<MusicPlayer>();
+            gameObject.AddComponent<Ambient>();
+            gameObject.AddComponent<Highlighter>();
+            gameObject.AddComponent<Ghoster>();
+            cam.Focus(home);
+            if (newGame) Tutorial.I.Begin();
+        }
+
+        void SetupScene()
+        {
+            // Hide whatever else is in the open scene (tutorial boxes, other cameras, post-processing...)
+            // only while playing – nothing in the scene file is changed.
+            foreach (var go in UnityEngine.SceneManagement.SceneManager.GetActiveScene().GetRootGameObjects())
+                if (go != gameObject) go.SetActive(false);
+
+            var cgo = new GameObject("MonsterMind Camera");
+            cgo.tag = "MainCamera";
+            var mainCam = cgo.AddComponent<Camera>();
+            cgo.AddComponent<AudioListener>();
+            mainCam.clearFlags = CameraClearFlags.SolidColor;
+            mainCam.backgroundColor = new Color(0.16f, 0.22f, 0.14f);
+            cam = cgo.AddComponent<IsoCamera>();
+
+            var lgo = new GameObject("Sun");
+            var sun = lgo.AddComponent<Light>();
+            sun.type = LightType.Directional;
+            sun.color = new Color(1f, 0.95f, 0.85f);
+            sun.intensity = 1.15f;
+            sun.shadows = LightShadows.Soft;
+            sun.shadowStrength = 0.6f;
+            lgo.transform.rotation = Quaternion.Euler(55f, -25f, 0f);
+            RenderSettings.sun = sun;
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+            RenderSettings.ambientLight = new Color(0.58f, 0.6f, 0.62f);
+            RenderSettings.fog = false;
+            QualitySettings.shadowDistance = 90f;
+
+            // Big outer field so towns don't float in space.
+            Placeholder.Prim(PrimitiveType.Cube, null, new Vector3(15, -0.2f, 15), new Vector3(200, 0.1f, 200), new Color(0.37f, 0.49f, 0.26f), "Field");
+        }
+
+        void Update()
+        {
+            // floating text lifetime
+            for (int i = floats.Count - 1; i >= 0; i--)
+            {
+                floats[i].t += Time.deltaTime;
+                floats[i].pos += Vector3.up * Time.deltaTime * 1.2f;
+                if (floats[i].t > 1.1f) floats.RemoveAt(i);
+            }
+            toasts.RemoveAll(t => t.Value < Time.time);
+            foreach (var p in pickups) p.age += Time.deltaTime;
+            // backup for drops that are off-screen (the UI only flies the ones you can see)
+            for (int i = pickups.Count - 1; i >= 0; i--)
+                if (!pickups[i].flying && pickups[i].age > PickupAutoCollect + 1.5f) { Apply(pickups[i]); pickups.RemoveAt(i); }
+
+            if (mode == GameMode.Home) UpdateRaids();
+
+            autosave -= Time.unscaledDeltaTime;
+            if (autosave <= 0f) { autosave = 30f; if (mode == GameMode.Home && !raidActive && !Tutorial.Active) Save(); }
+        }
+
+        // ---------- Economy ----------
+        public bool IsUnlocked(BuildingDef d) { return state.level >= d.unlockLevel; }
+
+        public bool CanAfford(int coins, int bucks) { return state.coins >= coins && state.bucks >= bucks; }
+
+        public void AddXp(int amount)
+        {
+            state.xp += amount;
+            while (state.xp >= Catalog.XpForLevel(state.level))
+            {
+                state.xp -= Catalog.XpForLevel(state.level);
+                state.level++;
+                state.bucks += 2;
+                Toast("LEVEL UP! You are now level " + state.level + ". New stuff unlocked! (+2 Credits)");
+            }
+        }
+
+        /// <summary>Most items can be bought with coins OR Monsterbucks. Returns which currency a purchase will use.</summary>
+        public bool UsesBucks(BuildingDef d, bool preferBucks)
+        {
+            if (d.costCoins <= 0) return true;
+            if (d.costBucks <= 0) return false;
+            return preferBucks;
+        }
+
+        public bool CanAffordDef(BuildingDef d, bool preferBucks)
+        {
+            return UsesBucks(d, preferBucks) ? state.bucks >= d.costBucks : state.coins >= d.costCoins;
+        }
+
+        /// <summary>Buy a building into your inventory (the number on its card). Placing it then uses it up.</summary>
+        public bool BuyBuilding(BuildingDef d, bool preferBucks)
+        {
+            if (!IsUnlocked(d)) { Toast("Unlocks at level " + d.unlockLevel); return false; }
+            if (d.costCoins <= 0 && d.costBucks <= 0) return false;   // reward-only: can't be bought
+            bool bucks = UsesBucks(d, preferBucks);
+            if (!CanAffordDef(d, preferBucks)) { Toast("Not enough " + (bucks ? "Credits" : "Monsterbucks") + "!"); return false; }
+            if (bucks) state.bucks -= d.costBucks; else state.coins -= d.costCoins;
+            state.AddItem(d.id, 1);
+            return true;
+        }
+
+        public bool TryPlace(BuildingDef d, int x, int z, bool preferBucks)
+        {
+            if (!IsUnlocked(d) && state.GetItem(d.id) <= 0) { Toast("Unlocks at level " + d.unlockLevel); return false; }
+            // reward-only things (no price) can only be placed while you own one: no free copies
+            if (state.GetItem(d.id) <= 0 && d.costCoins <= 0 && d.costBucks <= 0) { Toast("You don't have any more of those."); return false; }
+            bool bucks = UsesBucks(d, preferBucks);
+            if (state.GetItem(d.id) <= 0 && !CanAffordDef(d, preferBucks)) { Toast("Not enough " + (bucks ? "Credits" : "Monsterbucks") + "!"); return false; }
+            if (!home.CanPlace(d, x, z)) return false;
+            if (state.GetItem(d.id) > 0) state.AddItem(d.id, -1);              // placing one you already own (bought or rewarded)
+            else if (bucks) state.bucks -= d.costBucks; else state.coins -= d.costCoins;
+            var b = home.Place(d, x, z, d.buildSeconds <= 0f);
+            if (b == null) return false;
+            AddXp(d.xpOnBuild);
+            if (d.popDelta < 0 && PopAvailable < 0)
+                Toast("Not enough population! Some shops or defenses are OFFLINE until you build more houses.");
+            if (b.IsBuilt && d.category != BuildingCategory.Road && d.category != BuildingCategory.Decoration) OnBuildingFinished(b);
+            return true;
+        }
+
+        public void OnBuildingFinished(Building b)
+        {
+            if (!b.town.isHome) return;
+            if (!b.connected && b.def.category != BuildingCategory.Road)
+                Toast(b.def.name + " isn't connected to the Town Hall by road. It won't work until it is!");
+        }
+
+        public void Collect(Building b)
+        {
+            if (!b.IncomeReady) return;
+            b.incomeTimer = 0f;
+            Drop(b.Center + Vector3.up * (b.def.height + 0.4f), Pickup.Money, b.def.income, null);
+            Drop(b.Center + Vector3.up * (b.def.height + 0.4f), Pickup.Xp, 1, null);
+        }
+
+        public void CollectAll()
+        {
+            foreach (var b in home.buildings) if (b.IncomeReady) Collect(b);
+        }
+
+        /// <summary>What you get back for scrapping something: a tenth of its price (paid in the currency it was bought with).</summary>
+        public int ScrapValue(Building b)
+        {
+            int price = b.def.costCoins > 0 ? b.def.costCoins : b.def.costBucks;
+            return price > 0 ? Mathf.Max(1, price / 10) : 0;
+        }
+
+        public void Sell(Building b)
+        {
+            if (b.def.category == BuildingCategory.Special) { Toast("You can't sell the Town Hall!"); return; }
+            if (b.def.costCoins > 0) state.coins += ScrapValue(b); else state.bucks += ScrapValue(b);
+            if (selected == b) selected = null;
+            home.Remove(b);
+        }
+
+        public void Repair(Building b)
+        {
+            int cost = Tutorial.Active ? 0 : b.RepairCost;   // repairs are free during the tutorial
+            if (!b.IsDamaged) return;
+            if (state.coins < cost) { Toast("Not enough Monsterbucks to repair."); return; }
+            state.coins -= cost;
+            int xp = b.RepairXp;
+            b.Repair();
+            AddXp(xp);
+            AddFloat(b.Center + Vector3.up * (b.def.height + 1f), "+" + xp + " XP", new Color(0.45f, 0.75f, 1f));
+        }
+
+        public int RepairAllCost()
+        {
+            int c = 0;
+            foreach (var b in home.buildings) c += b.RepairCost;
+            return c;
+        }
+
+        public void RepairAll()
+        {
+            int cost = RepairAllCost();
+            if (cost == 0) return;
+            if (state.coins < cost) { Toast("Not enough Monsterbucks to repair everything (" + cost + ")."); return; }
+            state.coins -= cost;
+            int xp = 0;
+            foreach (var b in home.buildings) if (b.IsDamaged) { xp += b.RepairXp; b.Repair(); }
+            AddXp(xp);
+            Toast("City repaired! +" + xp + " XP");
+        }
+
+        public void BuyMonster(MonsterDef m)
+        {
+            if (!m.Buyable) { Toast(m.name + " isn't for sale. Complete its collection to get one!"); return; }
+            if (state.level < m.unlockLevel) { Toast(m.name + " unlocks at level " + m.unlockLevel); return; }
+            if (state.coins < m.costCoins) { Toast("Not enough Monsterbucks!"); return; }
+            state.coins -= m.costCoins;
+            state.AddMonster(m.id, 1);
+            Toast("Bought a " + m.name + "!");
+        }
+
+        // ---------- Raids (monsters attacking your town) ----------
+        void UpdateRaids()
+        {
+            if (Tutorial.Active) return;
+            if (!raidActive)
+            {
+                state.raidTimer -= Time.deltaTime;
+                if (state.raidTimer <= 0f) StartRaid();
+                return;
+            }
+            raidElapsed += Time.deltaTime;
+            bool anyAlive = false;
+            foreach (var m in monsters) if (m != null && !m.Dead && !m.playerOwned) { anyAlive = true; break; }
+            if (!anyAlive || raidElapsed > 90f) EndRaid(!anyAlive);
+        }
+
+        public void StartRaid()
+        {
+            if (raidActive || mode != GameMode.Home) return;
+            raidActive = true;
+            raidElapsed = 0f;
+            raidKills = 0;
+            build.Cancel();
+            int count = 1 + state.level / 2;
+            var pool = new List<MonsterDef>();
+            foreach (var m in Catalog.Monsters) if (m.Buyable && m.unlockLevel <= Mathf.Max(1, state.level - 1)) pool.Add(m);
+            if (pool.Count == 0) pool.Add(Catalog.Monster("ape"));
+            // The raiders have a plan: one objective for the whole raid, each monster picks its own best lane.
+            var plan = RaidPlanner.PickPlan(home);
+            for (int i = 0; i < count; i++)
+            {
+                var md = pool[Random.Range(0, pool.Count)];
+                RaidPlanner.Lane lane;
+                List<Monster> spawned = null;
+                if (RaidPlanner.Choose(home, plan, md, out lane))
+                    spawned = Monster.SpawnGroup(md, lane.spawn, lane.dir, false);
+                else
+                {
+                    // nothing worth planning for: fall back to a random lane
+                    float l = Random.Range(0, home.size) + 0.5f;
+                    Vector3 spawn, dir;
+                    if (AttackController.LaneFromPoint(home, home.root.transform.position + new Vector3(-1f, 0, l), out spawn, out dir))
+                        spawned = Monster.SpawnGroup(md, spawn, dir, false);
+                }
+                // arrive a little staggered, not all in the same instant
+                if (spawned != null) foreach (var m in spawned) m.hold = i * Random.Range(1.5f, 3f);
+            }
+            Toast("INCOMING ATTACK! " + RaidPlanner.Describe(plan));
+        }
+
+        void EndRaid(bool repelled)
+        {
+            raidActive = false;
+            state.raidTimer = Random.Range(240f, 420f);
+            for (int i = monsters.Count - 1; i >= 0; i--)
+                if (monsters[i] != null && !monsters[i].playerOwned) Destroy(monsters[i].gameObject);
+            monsters.Clear();
+            if (repelled)
+            {
+                int reward = 150 * Mathf.Max(1, raidKills);
+                state.coins += reward;
+                AddXp(15);
+                Toast("Raid repelled! +" + reward + " Monsterbucks. Click damaged buildings to repair them.");
+            }
+            else Toast("The monsters wandered off. Repair your damaged buildings!");
+            Save();
+        }
+
+        // ---------- Mode switching ----------
+        public void OpenMap()
+        {
+            if (raidActive) { Toast("You're under attack! Deal with it first."); return; }
+            build.Cancel();
+            selected = null;
+            CollectAllPickups();
+            mode = GameMode.Map;
+        }
+
+        public void CloseMap() { mode = GameMode.Home; }
+
+        public string CanAttack(EnemyTownDef t)
+        {
+            if (Tutorial.Active && t.id != "mudtown" && t.id != "littleville") return "Finish the tutorial first";
+            if (state.level < t.unlockLevel) return "Requires level " + t.unlockLevel;
+            foreach (var kv in t.requiredMonsters)
+                if (state.GetMonster(kv.Key) < kv.Value)
+                    return "Requires " + kv.Value + "x " + Catalog.Monster(kv.Key).name;
+            int total = 0;
+            foreach (var m in state.monsters) total += m.count;
+            if (total == 0) return "You have no monsters! Buy some at home.";
+            return null;
+        }
+
+        public void StartAttack(EnemyTownDef t)
+        {
+            string why = CanAttack(t);
+            if (why != null) { Toast(why); return; }
+            CollectAllPickups();
+            home.Show(false);
+            refundedGroups.Clear();
+            enemy = Town.CreateEnemy(t);
+            mode = GameMode.Attack;
+            attack.Begin(t, enemy);
+            attack.noAutoFinish = t.id == "littleville";
+            attack.finishOnObjective = Tutorial.Active;
+            cam.Focus(enemy);
+        }
+
+        /// <summary>Leave the enemy town and immediately attack it again (results screen "RETRY").</summary>
+        public void RetryAttack()
+        {
+            var def = attack.def;
+            EndAttack();
+            if (def != null) StartAttack(def);
+        }
+
+        public void EndAttack()
+        {
+            CollectAllPickups();
+            // Leaving early (HOME button): surviving monsters come back with you.
+            if (!attack.finished)
+                foreach (var m in monsters) if (m != null && !m.Dead && m.playerOwned) RefundMonster(m);
+            for (int i = monsters.Count - 1; i >= 0; i--) if (monsters[i] != null) Destroy(monsters[i].gameObject);
+            monsters.Clear();
+            attack.Cleanup();
+            if (enemy != null) enemy.Dispose();
+            enemy = null;
+            home.Show(true);
+            mode = GameMode.Home;
+            cam.Focus(home);
+            Save();
+        }
+
+        // ---------- Events ----------
+        public void OnBuildingDestroyed(Building b)
+        {
+            if (mode == GameMode.Attack && b.town == enemy)
+            {
+                attack.OnBuildingDestroyed(b);
+                if (b.def.category != BuildingCategory.Road && !b.def.wall) DropLoot(b);
+            }
+            else if (b.town == home && b == home.townHall) Toast("The Town Hall is down! Everything is OFFLINE until you repair it.");
+            if (mode == GameMode.Attack && b.town == enemy && b == enemy.townHall) Toast("Their Town Hall is down - the whole town is OFFLINE!");
+        }
+
+        public void OnMonsterDealtDamage(Monster m, int dmg)
+        {
+            if (mode == GameMode.Attack && m.playerOwned) attack.score += dmg;
+        }
+
+        /// <summary>A monster walked off the far edge of town.</summary>
+        public void OnMonsterLeft(Monster m)
+        {
+            monsters.Remove(m);
+            if (m.playerOwned && mode == GameMode.Attack && !attack.finished) RefundMonster(m);
+            Destroy(m.gameObject);
+        }
+
+        // ================= drops / pickups =================
+        public class Pickup
+        {
+            public const int Money = 0, Xp = 1, Item = 2;
+            public int kind, amount;
+            public string item;
+            public Vector3 world;
+            public float age;
+            public bool flying;
+            public float flyT;
+            public Vector2 from;
+            public Town town;
+        }
+        public readonly List<Pickup> pickups = new List<Pickup>();
+        /// <summary>Drops fly to the HUD by themselves after this many seconds.</summary>
+        public const float PickupAutoCollect = 5f;
+
+        /// <summary>Leaving a town grabs everything still lying around in it.</summary>
+        public void CollectAllPickups()
+        {
+            foreach (var p in pickups) Apply(p);
+            pickups.Clear();
+        }
+
+        /// <summary>Spawns a pickup that bobs in place until you hover the mouse over it.</summary>
+        public void Drop(Vector3 at, int kind, int amount, string item)
+        {
+            var off = new Vector3(Random.Range(-0.45f, 0.45f), Random.Range(0f, 0.3f), Random.Range(-0.45f, 0.45f));
+            pickups.Add(new Pickup { kind = kind, amount = amount, item = item, world = at + off, town = ActiveTown });
+        }
+
+        void DropLoot(Building b)
+        {
+            Vector3 at = b.Center + Vector3.up * 0.6f;
+            int value = b.def.costCoins > 0 ? b.def.costCoins : b.def.costBucks * 60;
+            int money = Mathf.Max(5, Mathf.RoundToInt(value * 0.08f));
+            Drop(at, Pickup.Money, money, null);
+            Drop(at, Pickup.Xp, 2 + b.def.maxHp / 100, null);
+            // houses are the best place to find collectables
+            float chance = b.def.category == BuildingCategory.Residential ? 0.6f : 0.3f;
+            if (Random.value < chance && Catalog.Items.Count > 0)
+                Drop(at, Pickup.Item, 1, Catalog.Items[Random.Range(0, Catalog.Items.Count)].id);
+        }
+
+        /// <summary>Applies a pickup's reward (called when it lands in the HUD).</summary>
+        public void Apply(Pickup p)
+        {
+            switch (p.kind)
+            {
+                case Pickup.Money: state.coins += p.amount; break;
+                case Pickup.Xp: AddXp(p.amount); break;
+                default:
+                    state.AddCollectable(p.item, 1);
+                    var it = Catalog.Item(p.item);
+                    if (it != null) Toast("Found a collectable: " + it.name + "!");
+                    break;
+            }
+        }
+
+        // ================= collections =================
+        public bool CanTrade(CollectionSet set)
+        {
+            foreach (var id in set.items) if (state.GetCollectable(id) < 1) return false;
+            return true;
+        }
+
+        public void Trade(CollectionSet set)
+        {
+            if (!CanTrade(set)) return;
+            foreach (var id in set.items) state.AddCollectable(id, -1);
+            if (set.rewardIsMonster)
+            {
+                state.AddMonster(set.reward, set.rewardCount);
+                Toast("Collection complete! You got a " + Catalog.Monster(set.reward).name + "!");
+            }
+            else
+            {
+                state.AddItem(set.reward, set.rewardCount);
+                var d = Catalog.Building(set.reward);
+                Toast("Collection complete! " + (set.rewardCount > 1 ? set.rewardCount + "x " : "") + d.name + " is in your build tray, free to place.");
+            }
+            AddXp(10);
+            Save();
+        }
+
+        // ================= town sign typing =================
+        public bool signEditing;
+
+        public void BeginSignEdit()
+        {
+            if (signEditing) return;
+            signEditing = true;
+            home.SetSign(state.townName, true);
+            Toast("Type a new name for your town. Press Enter when you're done.");
+        }
+
+        public void SignType(char c)
+        {
+            if (state.townName.Length >= 16) return;
+            state.townName += char.ToUpperInvariant(c);
+            home.SetSign(state.townName, true);
+        }
+
+        public void SignBackspace()
+        {
+            if (state.townName.Length == 0) return;
+            state.townName = state.townName.Substring(0, state.townName.Length - 1);
+            home.SetSign(state.townName, true);
+        }
+
+        public void EndSignEdit()
+        {
+            if (!signEditing) return;
+            signEditing = false;
+            if (string.IsNullOrEmpty(state.townName.Trim())) state.townName = "Blowout";
+            home.SetSign(state.townName, false);
+            Save();
+        }
+
+        // ================= dev tools =================
+        public void DevFinishConstruction()
+        {
+            foreach (var b in ActiveTown.buildings) if (!b.IsBuilt) b.buildRemaining = 0.0001f;
+        }
+
+        public void DevFillIncome()
+        {
+            foreach (var b in home.buildings) if (b.def.incomeSeconds > 0 && !b.destroyed) b.incomeTimer = b.def.incomeSeconds;
+        }
+
+        public void DevRepairFree()
+        {
+            foreach (var b in home.buildings) if (b.IsDamaged) b.Repair();
+        }
+
+        public void DevKillMonsters()
+        {
+            foreach (var m in new List<Monster>(monsters)) if (m != null && !m.Dead) m.TakeDamage(999999);
+        }
+
+        public void DevAllMonsters(int n)
+        {
+            foreach (var m in Catalog.Monsters) state.AddMonster(m.id, n);
+        }
+
+        public void DevLevelUp() { AddXp(Catalog.XpForLevel(state.level) - state.xp); }
+
+        readonly HashSet<int> refundedGroups = new HashSet<int>();
+
+        /// <summary>A surviving monster goes back to your tray. A group (3 zombies) only refunds one unit.</summary>
+        public void RefundMonster(Monster m)
+        {
+            if (m.group != 0 && !refundedGroups.Add(m.group)) return;
+            state.AddMonster(m.def.id, 1);
+        }
+
+        public void OnMonsterDied(Monster m)
+        {
+            monsters.Remove(m);
+            if (!m.playerOwned && raidActive) raidKills++;
+        }
+
+        // ---------- Save ----------
+        public void Save()
+        {
+            if (home == null) return;
+            state.buildings = home.Serialize();
+            state.Save();
+        }
+
+        public void ResetSave()
+        {
+            pickups.Clear();
+            signEditing = false;
+            if (mode == GameMode.Attack) { attack.finished = true; EndAttack(); }
+            mode = GameMode.Home;
+            PlayerState.Delete();
+            for (int i = monsters.Count - 1; i >= 0; i--) if (monsters[i] != null) Destroy(monsters[i].gameObject);
+            monsters.Clear();
+            raidActive = false;
+            home.Dispose();
+            state = new PlayerState { tutorial = 1 };
+            home = Town.CreateStarterHome();
+            selected = null;
+            build.Cancel();
+            cam.Focus(home);
+            Tutorial.I.Begin();
+        }
+
+        void OnApplicationPause(bool paused) { if (paused && mode == GameMode.Home && !Tutorial.Active) Save(); }
+        void OnApplicationQuit() { if (mode == GameMode.Home && !Tutorial.Active) Save(); }
+    }
+}

@@ -1,0 +1,119 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+
+namespace MonsterMindClone
+{
+    [Serializable]
+    public class SavedBuilding
+    {
+        public string defId;
+        public int x, z;
+        public int hp;
+        public float buildRemaining;
+        public float incomeTimer;
+        public bool destroyed;
+    }
+
+    [Serializable]
+    public class MonsterCount
+    {
+        public string id;
+        public int count;
+    }
+
+    /// <summary>Everything that persists between sessions. Saved as JSON in Application.persistentDataPath.</summary>
+    [Serializable]
+    public class PlayerState
+    {
+        public int coins = 7000;
+        public int bucks = 5;
+        public int xp = 0;
+        public int level = 1;
+        public float raidTimer = 240f;
+        public long lastSaveTicks;
+        public List<SavedBuilding> buildings = new List<SavedBuilding>();
+        public List<MonsterCount> monsters = new List<MonsterCount>();
+        public List<string> beatenTowns = new List<string>();
+        /// <summary>Buildings you own but haven't placed yet (rewards). Placing them is free.</summary>
+        public List<MonsterCount> items = new List<MonsterCount>();
+        /// <summary>Collectable items picked up from smashed buildings (traded in at the collection book).</summary>
+        public List<MonsterCount> collectables = new List<MonsterCount>();
+        /// <summary>What the big letters on the hill say. Click them in-game to type a new name.</summary>
+        public string townName = "Blowout";
+        /// <summary>0 = older save (no tutorial), 1 = tutorial in progress, 2 = tutorial done.</summary>
+        public int tutorial;
+
+        public int GetMonster(string id)
+        {
+            foreach (var m in monsters) if (m.id == id) return m.count;
+            return 0;
+        }
+
+        public void AddMonster(string id, int n)
+        {
+            foreach (var m in monsters)
+                if (m.id == id) { m.count = Mathf.Max(0, m.count + n); return; }
+            monsters.Add(new MonsterCount { id = id, count = Mathf.Max(0, n) });
+        }
+
+        public int GetItem(string id)
+        {
+            foreach (var m in items) if (m.id == id) return m.count;
+            return 0;
+        }
+
+        public void AddItem(string id, int n)
+        {
+            foreach (var m in items)
+                if (m.id == id) { m.count = Mathf.Max(0, m.count + n); return; }
+            items.Add(new MonsterCount { id = id, count = Mathf.Max(0, n) });
+        }
+
+        public int GetCollectable(string id)
+        {
+            foreach (var m in collectables) if (m.id == id) return m.count;
+            return 0;
+        }
+
+        public void AddCollectable(string id, int n)
+        {
+            foreach (var m in collectables)
+                if (m.id == id) { m.count = Mathf.Max(0, m.count + n); return; }
+            collectables.Add(new MonsterCount { id = id, count = Mathf.Max(0, n) });
+        }
+
+        static string PathOnDisk { get { return Path.Combine(Application.persistentDataPath, "monstermind_save.json"); } }
+
+        public void Save()
+        {
+            lastSaveTicks = DateTime.UtcNow.Ticks;
+            File.WriteAllText(PathOnDisk, JsonUtility.ToJson(this, true));
+        }
+
+        public static PlayerState Load()
+        {
+            try
+            {
+                if (File.Exists(PathOnDisk))
+                    return JsonUtility.FromJson<PlayerState>(File.ReadAllText(PathOnDisk));
+            }
+            catch (Exception e) { Debug.LogWarning("Save load failed, starting fresh: " + e.Message); }
+            return null;
+        }
+
+        public static void Delete()
+        {
+            if (File.Exists(PathOnDisk)) File.Delete(PathOnDisk);
+        }
+
+        /// <summary>Seconds since last save (for offline income/build progress), capped at 24h.</summary>
+        public float OfflineSeconds()
+        {
+            if (lastSaveTicks <= 0) return 0f;
+            double s = (DateTime.UtcNow - new DateTime(lastSaveTicks, DateTimeKind.Utc)).TotalSeconds;
+            return (float)Math.Max(0, Math.Min(s, 86400));
+        }
+    }
+}

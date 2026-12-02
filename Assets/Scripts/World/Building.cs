@@ -1,0 +1,304 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace MonsterMindClone
+{
+    public class Building : MonoBehaviour
+    {
+        public Town town;
+        public BuildingDef def;
+        public int x, z;
+        public int hp;
+        public float buildRemaining;
+        public float incomeTimer;
+        public bool connected = true;
+        public bool destroyed;
+        public bool staffed = true;     // false = not enough population, building is OFFLINE
+        public int roadMask = -1;
+
+        float cooldown;
+        public float lastHit = -10f;   // when it last took a hit (drives the outline + squash)
+        GameObject visual;
+        public GameObject Visual { get { return visual; } }
+        Transform turret;
+        Transform payload;   // the missile sitting in a silo: hidden while it's flying / reloading
+        bool darkened;
+        static readonly Dictionary<Material, Material> dimOf = new Dictionary<Material, Material>();
+        static readonly Dictionary<Material, Material> litOf = new Dictionary<Material, Material>();
+
+        public bool IsBuilt { get { return buildRemaining <= 0f; } }
+        public bool IsFunctional { get { return IsBuilt && !destroyed && connected && staffed; } }
+        public bool IsOffline { get { return IsBuilt && !destroyed && (!connected || !staffed) && def.category != BuildingCategory.Road && def.category != BuildingCategory.Decoration && !def.trap; } }
+        public bool IncomeReady { get { return def.incomeSeconds > 0 && IsBuilt && !destroyed && incomeTimer >= def.incomeSeconds; } }
+        public bool IsTargetable { get { return !destroyed && !def.trap && def.category != BuildingCategory.Road && (def.category != BuildingCategory.Decoration || def.wall); } }
+
+        /// <summary>0 = fine, 1 = damaged, 2 = badly damaged, 3 = destroyed.</summary>
+        public int DamageStage
+        {
+            get
+            {
+                if (destroyed) return 3;
+                float f = (float)hp / def.maxHp;
+                return f > 0.66f ? 0 : f > 0.33f ? 1 : 2;
+            }
+        }
+        int shownStage;
+        public bool IsDamaged { get { return destroyed || hp < def.maxHp; } }
+        public Vector3 Center { get { return transform.position; } }
+        public float Radius { get { return Mathf.Max(def.sizeX, def.sizeZ) * 0.5f; } }
+
+        /// <summary>Ground distance from a point to the edge of this building's footprint (0 if inside).</summary>
+        public float DistanceFrom(Vector3 p)
+        {
+            float dx = Mathf.Max(0f, Mathf.Abs(p.x - Center.x) - def.sizeX * 0.5f);
+            float dz = Mathf.Max(0f, Mathf.Abs(p.z - Center.z) - def.sizeZ * 0.5f);
+            return Mathf.Sqrt(dx * dx + dz * dz);
+        }
+        public float Cooldown { get { return Mathf.Max(0, cooldown); } }
+        public bool MissileReady { get { return def.manual && IsFunctional && cooldown <= 0f; } }
+
+        public int RepairCost
+        {
+            get
+            {
+                if (!IsDamaged) return 0;
+                float frac = destroyed ? 1f : 1f - (float)hp / def.maxHp;
+                // Rebuilding is cheap (a tenth of the price for a full rebuild) and earns XP.
+                int baseCost = def.costCoins > 0 ? def.costCoins / 10 : def.costBucks > 0 ? def.costBucks * 25 : 60;
+                return Mathf.Max(2, Mathf.RoundToInt(baseCost * frac));
+            }
+        }
+
+        public void Init(Town t, BuildingDef d, int cx, int cz, bool instant)
+        {
+            town = t; def = d; x = cx; z = cz;
+            hp = d.maxHp;
+            buildRemaining = instant ? 0f : d.buildSeconds;
+            transform.position = t.CellToWorld(cx, cz, d);
+            RefreshVisual();
+        }
+
+        /// <summary>XP earned for repairing: more for bigger jobs.</summary>
+        public int RepairXp
+        {
+            get
+            {
+                if (!IsDamaged) return 0;
+                float frac = destroyed ? 1f : 1f - (float)hp / def.maxHp;
+                return Mathf.Max(1, Mathf.RoundToInt((2 + def.maxHp / 40f) * frac));
+            }
+        }
+
+        public void RefreshVisual()
+        {
+            if (visual != null) Destroy(visual);
+            turret = null;
+            payload = null;
+            darkened = false;
+            shownStage = DamageStage;
+            if (destroyed) visual = Placeholder.Ruin(def, transform, Mathf.Max(0, roadMask));
+            else if (!IsBuilt) visual = Placeholder.Scaffold(def, transform);
+            else
+            {
+                bool showDamage = shownStage > 0 && def.category != BuildingCategory.Road && !def.trap;
+                visual = showDamage
+                    ? Placeholder.Damaged(def, transform, Mathf.Max(0, roadMask), shownStage)
+                    : Placeholder.BuildingModel(def, transform, Mathf.Max(0, roadMask));
+                turret = visual.transform.Find("Turret");
+                payload = visual.transform.Find("Payload");
+            }
+        }
+
+        void Update()
+        {
+            var gm = GameManager.I;
+            if (gm == null) return;
+            float sim = Time.deltaTime * gm.SimSpeed;
+
+            if (!IsBuilt)
+            {
+                buildRemaining -= sim;
+                if (buildRemaining <= 0f)
+                {
+                    buildRemaining = 0f;
+                    RefreshVisual();
+                    town.RecomputeStaffing();
+                    gm.OnBuildingFinished(this);
+                }
+                return;
+            }
+            if (destroyed) return;
+            UpdateLook();
+
+            if (town.isHome && def.incomeSeconds > 0 && IsFunctional && incomeTimer < def.incomeSeconds)
+                incomeTimer = Mathf.Min(def.incomeSeconds, incomeTimer + sim);
+
+            if (def.trap) { CheckTrap(gm); return; }
+
+            if (def.category == BuildingCategory.Defense)
+            {
+                cooldown -= Time.deltaTime;
+                if (!def.manual && IsFunctional) AutoFire(gm);
+                if (payload != null) payload.gameObject.SetActive(cooldown <= 0f);   // empty pit until the next missile is ready
+            }
+
+            // Little squash when hit.
+            if (visual != null)
+            {
+                float k = Mathf.Clamp01(1f - (Time.time - lastHit) / 0.25f);
+                visual.transform.localScale = new Vector3(1f + 0.06f * k, 1f - 0.1f * k, 1f + 0.06f * k);
+            }
+        }
+
+        void AutoFire(GameManager gm)
+        {
+            Monster best = null;
+            float bestD = def.range;
+            foreach (var m in gm.monsters)
+            {
+                if (m == null || m.Dead) continue;
+                float d = Vector3.Distance(Flat(m.transform.position), Flat(Center));
+                if (d <= bestD) { bestD = d; best = m; }
+            }
+            if (turret != null && best != null)
+            {
+                Vector3 dir = Flat(best.transform.position) - Flat(turret.position);
+                if (dir.sqrMagnitude > 0.001f) turret.rotation = Quaternion.LookRotation(dir);
+            }
+            if (cooldown > 0f || best == null) return;
+            cooldown = def.reload;
+            Vector3 muzzle = turret != null ? turret.position + turret.forward * 0.5f + Vector3.up * 0.2f : Center + Vector3.up * 0.5f;
+            switch (def.shot)
+            {
+                case "fire":
+                    // a burst of flame that hits every monster in reach
+                    foreach (var m in new List<Monster>(gm.monsters))
+                        if (m != null && !m.Dead && DistanceFrom(m.transform.position) <= def.range) m.TakeDamage(def.damage);
+                    for (int i = 0; i < 10; i++)
+                    {
+                        Vector3 o = new Vector3(Random.Range(-1f, 1f), 0, Random.Range(-1f, 1f)) * (def.range * 0.8f + def.sizeX * 0.5f);
+                        Puff.Spawn(Center + o + Vector3.up * 0.2f, 0.2f, 0.55f, Color.Lerp(new Color(1f, 0.45f, 0.08f), new Color(1f, 0.85f, 0.2f), Random.value), Random.Range(0.35f, 0.6f), 0.8f, 0.9f);
+                    }
+                    break;
+                case "beam":
+                    Beam.Spawn(muzzle, best.AimPoint, def.id == "ionray" ? new Color(0.35f, 0.85f, 1f) : new Color(0.85f, 0.45f, 1f));
+                    best.TakeDamage(def.damage);
+                    break;
+                case "rocket":
+                    Projectile.FireAt(muzzle, best, def.damage, 0.14f, new Color(0.9f, 0.9f, 0.88f), 7f);
+                    Puff.Spawn(muzzle, 0.12f, 0.4f, new Color(0.8f, 0.8f, 0.78f), 0.6f, 0.3f, 0.7f);
+                    break;
+                case "shell":
+                    Projectile.FireAt(muzzle, best, def.damage, 0.11f, new Color(0.15f, 0.15f, 0.15f), 10f);
+                    Puff.Spawn(muzzle, 0.1f, 0.35f, new Color(0.85f, 0.85f, 0.82f), 0.5f, 0.3f, 0.7f);
+                    break;
+                default:
+                    Projectile.FireAt(muzzle, best, def.damage, 0.07f);
+                    break;
+            }
+        }
+
+        /// <summary>Basic Bomb: blows up when a monster gets close and hurts every monster in the blast (never buildings).</summary>
+        void CheckTrap(GameManager gm)
+        {
+            bool trigger = false;
+            foreach (var m in gm.monsters)
+                if (m != null && !m.Dead && DistanceFrom(m.transform.position) <= def.range) { trigger = true; break; }
+            if (!trigger) return;
+
+            Explosion.Spawn(Center, def.splashRadius);
+            foreach (var m in new List<Monster>(gm.monsters))
+                if (m != null && !m.Dead && Vector3.Distance(Flat(m.transform.position), Flat(Center)) <= def.splashRadius)
+                    m.TakeDamage(def.damage);
+            if (gm.selected == this) gm.selected = null;
+            town.Remove(this);
+        }
+
+        /// <summary>Destructoids flatten roads they walk over.</summary>
+        public void Crush()
+        {
+            if (destroyed || def.category != BuildingCategory.Road) return;
+            SetDestroyed(true, true);
+        }
+
+        public bool LaunchMissile(Vector3 point)
+        {
+            if (!MissileReady) return false;
+            cooldown = def.reload;
+            Projectile.Missile(Center + Vector3.up * 1.2f, point, def.damage, def.splashRadius);
+            return true;
+        }
+
+        public void TakeDamage(int dmg)
+        {
+            if (destroyed || !IsTargetable) return;
+            hp -= dmg;
+            lastHit = Time.time;
+            GameManager.I.AddFloat(Center + Vector3.up * (def.height + 0.6f), dmg.ToString(), new Color(1f, 0.3f, 0.2f));
+            if (hp <= 0) SetDestroyed(true, true);
+            else if (DamageStage != shownStage) RefreshVisual();   // crumbles in stages
+        }
+
+        public void SetDestroyed(bool value, bool notify)
+        {
+            destroyed = value;
+            if (value) { hp = 0; incomeTimer = 0; }
+            RefreshVisual();
+            town.RecomputeRoads();
+            if (value && notify) GameManager.I.OnBuildingDestroyed(this);
+        }
+
+        public void Repair()
+        {
+            hp = def.maxHp;
+            if (destroyed) SetDestroyed(false, false);
+            else RefreshVisual();
+        }
+
+        /// <summary>Offline buildings (no road / no workers / Town Hall down) are drawn dark, like the original.</summary>
+        /// <summary>Drawn dark: offline buildings, and roads that aren't linked to a standing Town Hall.</summary>
+        public bool LooksOffline
+        {
+            get
+            {
+                if (def.category == BuildingCategory.Road) return IsBuilt && !destroyed && !connected;
+                return IsOffline;
+            }
+        }
+
+        void UpdateLook()
+        {
+            bool want = LooksOffline;
+            if (want == darkened || visual == null) return;
+            darkened = want;
+            foreach (var r in visual.GetComponentsInChildren<Renderer>())
+            {
+                if (r.gameObject.name == "Outline" || r.gameObject.name == "Ghost") continue;
+                var mats = r.sharedMaterials;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    var m = mats[i];
+                    if (m == null) continue;
+                    if (want)
+                    {
+                        Material d;
+                        if (!dimOf.TryGetValue(m, out d) || d == null)
+                        {
+                            d = new Material(m) { color = Color.Lerp(m.color, new Color(0.12f, 0.12f, 0.14f), 0.72f) };
+                            dimOf[m] = d; litOf[d] = m;
+                        }
+                        mats[i] = d;
+                    }
+                    else
+                    {
+                        Material lit;
+                        if (litOf.TryGetValue(m, out lit) && lit != null) mats[i] = lit;
+                    }
+                }
+                r.sharedMaterials = mats;
+            }
+        }
+
+        static Vector3 Flat(Vector3 v) { return new Vector3(v.x, 0, v.z); }
+    }
+}
