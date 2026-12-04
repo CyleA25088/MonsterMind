@@ -57,7 +57,7 @@ namespace MonsterMindClone
             var list = new List<Building>();
             foreach (var b in t.buildings)
             {
-                if (!b.IsTargetable || b.def.wall) continue;
+                if (!b.IsTargetable || b.def.wall || b.def.mobile) continue;   // tanks roam (often out in the open): never a raid target
                 switch (p)
                 {
                     case Plan.TownHall: if (b == t.townHall) list.Add(b); break;
@@ -70,7 +70,11 @@ namespace MonsterMindClone
         }
 
         /// <summary>Picks a target for this monster and one of the cheapest lanes to it.</summary>
-        public static bool Choose(Town t, Plan plan, MonsterDef m, out Lane lane)
+        public static bool Choose(Town t, Plan plan, MonsterDef m, out Lane lane) { return Choose(t, plan, m, out lane, null); }
+
+        /// <summary>As above, but lanes already taken by earlier raiders (counts in <paramref name="used"/>) cost more,
+        /// so a big raid spreads out over many lanes instead of stacking every monster on the same spot.</summary>
+        public static bool Choose(Town t, Plan plan, MonsterDef m, out Lane lane, Dictionary<Vector3, int> used)
         {
             lane = default(Lane);
             var targets = Targets(t, plan);
@@ -80,25 +84,41 @@ namespace MonsterMindClone
             var all = new List<Lane>();
             foreach (var target in targets) all.AddRange(LanesTo(t, target, m));
             if (all.Count == 0) return false;
+            if (used != null)
+                for (int i = 0; i < all.Count; i++)
+                {
+                    int n;
+                    if (used.TryGetValue(Key(all[i].spawn), out n)) { var l = all[i]; l.cost += n * 40f; all[i] = l; }
+                }
             all.Sort((a, b) => a.cost.CompareTo(b.cost));
             // one of the best few, so raids aren't perfectly predictable
             int pick = Random.Range(0, Mathf.Min(3, all.Count));
             lane = all[pick];
+            if (used != null)
+            {
+                int n; used.TryGetValue(Key(lane.spawn), out n);
+                used[Key(lane.spawn)] = n + 1;
+            }
             return true;
         }
+
+        static Vector3 Key(Vector3 p) { return new Vector3(Mathf.Round(p.x * 2f) / 2f, 0, Mathf.Round(p.z * 2f) / 2f); }
 
         static IEnumerable<Lane> LanesTo(Town t, Building target, MonsterDef m)
         {
             var origin = t.root.transform.position;
+            // Monsters start on the nearest land you haven't bought yet (one cell outside your area), or just outside
+            // the map if you've bought all of it.
+            int lo = t.areaMin - 1, hi = t.areaMax + 1;
             for (int x = target.x; x < target.x + target.def.sizeX; x++)
             {
-                yield return Score(t, target, m, new Vector2Int(x, -1), new Vector2Int(0, 1), origin);          // from the -Z side
-                yield return Score(t, target, m, new Vector2Int(x, t.size), new Vector2Int(0, -1), origin);      // from the +Z side
+                yield return Score(t, target, m, new Vector2Int(x, lo), new Vector2Int(0, 1), origin);          // from the -Z side
+                yield return Score(t, target, m, new Vector2Int(x, hi), new Vector2Int(0, -1), origin);         // from the +Z side
             }
             for (int z = target.z; z < target.z + target.def.sizeZ; z++)
             {
-                yield return Score(t, target, m, new Vector2Int(-1, z), new Vector2Int(1, 0), origin);           // from the -X side
-                yield return Score(t, target, m, new Vector2Int(t.size, z), new Vector2Int(-1, 0), origin);      // from the +X side
+                yield return Score(t, target, m, new Vector2Int(lo, z), new Vector2Int(1, 0), origin);          // from the -X side
+                yield return Score(t, target, m, new Vector2Int(hi, z), new Vector2Int(-1, 0), origin);         // from the +X side
             }
         }
 
@@ -150,7 +170,7 @@ namespace MonsterMindClone
             if (hpLeft <= 0f) cost += 2000f;          // likely dies before arriving
             cost *= Random.Range(0.9f, 1.1f);
 
-            var spawnCell = start - step;             // one more cell out, so it walks in from off the map
+            var spawnCell = start;                    // the first cell outside your land
             return new Lane
             {
                 spawn = origin + new Vector3(spawnCell.x + 0.5f, 0, spawnCell.y + 0.5f),

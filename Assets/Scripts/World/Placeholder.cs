@@ -162,6 +162,27 @@ namespace MonsterMindClone
             return root;
         }
 
+        /// <summary>A woman out walking: flared skirt, blouse, hair in a bun and a handbag. Dress colour varies.</summary>
+        public static GameObject WomanModel(Transform parent, int variant)
+        {
+            var root = new GameObject("Person");
+            root.transform.SetParent(parent, false);
+            var t = root.transform;
+            Color[] dresses = { new Color(0.75f, 0.2f, 0.25f), new Color(0.22f, 0.45f, 0.7f), new Color(0.3f, 0.55f, 0.35f), new Color(0.85f, 0.7f, 0.25f) };
+            Color[] hairs = { new Color(0.25f, 0.16f, 0.1f), new Color(0.85f, 0.7f, 0.35f), new Color(0.12f, 0.1f, 0.1f), new Color(0.6f, 0.3f, 0.15f) };
+            Color dress = dresses[Mathf.Abs(variant) % dresses.Length], hair = hairs[Mathf.Abs(variant / 4) % hairs.Length];
+            Color skin = new Color(0.93f, 0.78f, 0.65f);
+            Box(t, -0.02f, 0.04f, 0, 0.025f, 0.08f, 0.03f, skin, "LegL");
+            Box(t, 0.02f, 0.04f, 0, 0.025f, 0.08f, 0.03f, skin, "LegR");
+            MeshObj(MeshKit.Cone, t, new Vector3(0, 0.07f, 0), new Vector3(0.13f, 0.12f, 0.1f), dress, 0, "Skirt");
+            Box(t, 0, 0.18f, 0, 0.075f, 0.09f, 0.045f, Color.Lerp(dress, Color.white, 0.55f), "Blouse");
+            Prim(PrimitiveType.Sphere, t, new Vector3(0, 0.26f, 0), Vector3.one * 0.058f, skin, "Head");
+            Prim(PrimitiveType.Sphere, t, new Vector3(0, 0.275f, -0.008f), new Vector3(0.064f, 0.05f, 0.064f), hair, "Hair");
+            Prim(PrimitiveType.Sphere, t, new Vector3(0, 0.3f, -0.03f), Vector3.one * 0.035f, hair, "Bun");
+            Box(t, 0.055f, 0.13f, 0, 0.025f, 0.045f, 0.055f, Color.Lerp(dress, Color.black, 0.35f), "Handbag");
+            return root;
+        }
+
         static void Car(Transform p, float x, float z, Color c, float yaw)
         {
             var root = new GameObject("Car").transform;
@@ -255,8 +276,13 @@ namespace MonsterMindClone
             return art;
         }
 
+        // Buildings whose code model was redone after their prefab was saved: the old prefab is ignored so the new
+        // model shows. Take an id out of this list once you've made a fresh prefab for it that you want to use.
+        static readonly HashSet<string> StaleArt = new HashSet<string> { "picket_house", "barbers" };
+
         static GameObject TryArt(string id, Transform parent)
         {
+            if (StaleArt.Contains(id)) return null;
             var prefab = Resources.Load<GameObject>("MonsterMindArt/" + id);
             if (prefab == null) return null;
             var inst = Object.Instantiate(prefab, parent, false);
@@ -573,9 +599,50 @@ namespace MonsterMindClone
             }
         }
 
+        /// <summary>Generic tall building (towers, skyscrapers): stacked floors with window bands and a roof cap.</summary>
+        static void Tower(Transform t, BuildingDef d)
+        {
+            float sx = d.sizeX, sz = d.sizeZ;
+            Box(t, 0, 0.03f, 0, sx - 0.04f, 0.06f, sz - 0.04f, Sidewalk, "Lot");
+            float w = sx * 0.62f, dd = sz * 0.62f, h = d.height;
+            int floors = Mathf.Max(3, Mathf.RoundToInt(h / 0.22f));
+            for (int f = 0; f < floors; f++)
+            {
+                float y = 0.06f + f * (h / floors);
+                Box(t, 0, y + h / floors * 0.5f, 0, w, h / floors - 0.01f, dd, f % 2 == 0 ? d.color : Color.Lerp(d.color, Color.white, 0.12f), "Floor");
+                Box(t, 0, y + h / floors * 0.55f, 0, w + 0.01f, h / floors * 0.35f, dd + 0.01f, Glass, "Windows");
+            }
+            Box(t, 0, h + 0.1f, 0, w * 0.8f, 0.08f, dd * 0.8f, Color.Lerp(d.color, Color.black, 0.3f), "Roof");
+            Box(t, 0, h + 0.25f, 0, 0.04f, 0.25f, 0.04f, Steel, "Antenna");
+        }
+
+        /// <summary>Trailer (1x1): a rounded silver caravan on a little patch of gravel, with a door, windows,
+        /// a teal stripe, a wheel each side and a tow hitch.</summary>
+        static void Trailer(Transform t, BuildingDef d)
+        {
+            Box(t, 0, 0.02f, 0, 0.94f, 0.04f, 0.94f, new Color(0.62f, 0.6f, 0.55f), "Lot");
+            var body = Prim(PrimitiveType.Capsule, t, new Vector3(0, 0.27f, 0), new Vector3(0.42f, 0.36f, 0.42f), d.color, "Body");
+            body.transform.localRotation = Quaternion.Euler(90, 0, 0);
+            Box(t, 0, 0.27f, 0, 0.42f, 0.3f, 0.5f, d.color, "Middle");
+            Box(t, 0, 0.27f, 0.0f, 0.43f, 0.04f, 0.76f, new Color(0.25f, 0.7f, 0.7f), "Stripe");
+            Box(t, 0.212f, 0.32f, -0.15f, 0.01f, 0.08f, 0.14f, Glass, "Window");
+            Box(t, 0.212f, 0.32f, 0.2f, 0.01f, 0.08f, 0.12f, Glass, "Window");
+            Box(t, 0.212f, 0.22f, 0.03f, 0.01f, 0.24f, 0.1f, new Color(0.55f, 0.58f, 0.62f), "Door");
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var wheel = Prim(PrimitiveType.Cylinder, t, new Vector3(side * 0.2f, 0.08f, -0.05f), new Vector3(0.14f, 0.03f, 0.14f), new Color(0.15f, 0.15f, 0.15f), "Wheel");
+                wheel.transform.localRotation = Quaternion.Euler(0, 0, 90);
+            }
+            Box(t, 0, 0.1f, -0.44f, 0.03f, 0.03f, 0.14f, Steel, "Hitch");
+            Box(t, 0, 0.47f, 0.05f, 0.12f, 0.04f, 0.12f, new Color(0.7f, 0.72f, 0.75f), "RoofVent");
+        }
+
         static void House(Transform t, BuildingDef d)
         {
+            if (d.height >= 1.5f) { Tower(t, d); return; }
             if (d.id == "humble_home") { HumbleHome(t, d); return; }
+            if (d.id == "trailer") { Trailer(t, d); return; }
+            if (d.id == "picket_house") { PicketHouse(t, d); return; }
             float sx = d.sizeX, sz = d.sizeZ;
             float hx = sx / 2 - 0.04f, hz = sz / 2 - 0.04f;
             bool twoStory = d.id == "suburban_home";
@@ -625,6 +692,109 @@ namespace MonsterMindClone
             if (d.id == "picket_house" || d.id == "suburban_home" || d.id == "uptown_bungalow") Fence(t, new Vector3(-hx, 0, hz), new Vector3(hx, 0, hz), White);
             // little bush
             Prim(PrimitiveType.Sphere, t, new Vector3(-0.75f, 0.12f, -0.2f), new Vector3(0.22f, 0.18f, 0.22f), new Color(0.3f, 0.48f, 0.22f), "Bush");
+        }
+
+        /// <summary>
+        /// Picket Fenced House (2x2), after the original: a two-storey yellow house with a steep red gable roof whose
+        /// front gable holds a third-storey attic window, a red porch roof along the front of the ground floor, a
+        /// protruding side entrance with a blue door and its own little roof, a separate (detached) garage on the
+        /// left with a red hip roof and a yellow door, a basketball half-court on the right, a concrete walk and
+        /// a white picket fence round the yard. Front faces -Z.
+        /// </summary>
+        static void PicketHouse(Transform t, BuildingDef d)
+        {
+            Color wall = new Color(0.96f, 0.86f, 0.55f);
+            Color trim = new Color(0.99f, 0.96f, 0.86f);
+            Color red = d.roofColor;
+            Color blue = new Color(0.30f, 0.42f, 0.72f);
+            Color concrete = new Color(0.84f, 0.82f, 0.74f);
+            Color court = new Color(0.55f, 0.62f, 0.56f);
+            Color bush = new Color(0.30f, 0.50f, 0.22f);
+            const float hx = 0.95f, hz = 0.95f;
+
+            Box(t, 0, 0.025f, 0, 1.94f, 0.05f, 1.94f, Lawn, "Lawn");
+
+            // ---- detached garage, far left ----
+            float gx = -0.66f, gz = 0.05f, gw = 0.5f, gd = 0.58f, gh = 0.36f;
+            Box(t, gx, 0.05f + gh / 2f, gz, gw, gh, gd, wall, "Garage");
+            Roof(t, gx, 0.05f + gh, gz, gw + 0.1f, 0.24f, gd + 0.1f, red, true);     // hip roof: two crossed gables
+            Roof(t, gx, 0.05f + gh, gz, gw - 0.04f, 0.22f, gd + 0.1f, red, false);
+            Box(t, gx, 0.19f, gz - gd / 2f - 0.012f, 0.36f, 0.27f, 0.02f, new Color(0.95f, 0.78f, 0.25f), "GarageDoor");
+            for (int i = 1; i < 4; i++)
+                Box(t, gx, 0.05f + i * 0.068f, gz - gd / 2f - 0.024f, 0.36f, 0.008f, 0.004f, new Color(0.8f, 0.64f, 0.2f), "DoorLine");
+            // driveway / walk from the garage and the porch out to the street
+            Box(t, gx, 0.055f, -0.62f, 0.44f, 0.02f, 0.66f, concrete, "Driveway");
+            Box(t, -0.2f, 0.056f, -0.55f, 0.5f, 0.02f, 0.14f, concrete, "Walk");
+            Box(t, 0.02f, 0.055f, -0.72f, 0.16f, 0.02f, 0.46f, concrete, "Path");
+
+            // ---- main house: two full storeys ----
+            float bx = 0.02f, bz = 0.3f, bw = 0.72f, bd = 0.8f, h = 0.84f;
+            float front = bz - bd / 2f;
+            Box(t, bx, 0.05f + h / 2f, bz, bw, h, bd, wall, "Body");
+            Box(t, bx, 0.47f, front - 0.008f, bw + 0.02f, 0.03f, 0.02f, trim, "FloorTrim");
+            Box(t, bx - bw / 2f, 0.05f + h / 2f, front, 0.03f, h, 0.03f, trim, "Corner");
+            Box(t, bx + bw / 2f, 0.05f + h / 2f, front, 0.03f, h, 0.03f, trim, "Corner");
+            // windows: two per floor on the front, two per floor on the right side
+            Window(t, bx - 0.17f, 0.27f, front - 0.02f, 0.16f, 0.16f);
+            Window(t, bx + 0.17f, 0.27f, front - 0.02f, 0.16f, 0.16f);
+            Window(t, bx - 0.17f, 0.68f, front - 0.02f, 0.16f, 0.16f);
+            Window(t, bx + 0.17f, 0.68f, front - 0.02f, 0.16f, 0.16f);
+            float rs = bx + bw / 2f + 0.011f;
+            Window(t, rs, 0.27f, bz - 0.15f, 0.16f, 0.16f, true);
+            Window(t, rs, 0.27f, bz + 0.2f, 0.16f, 0.16f, true);
+            Window(t, rs, 0.68f, bz - 0.15f, 0.16f, 0.16f, true);
+            Window(t, rs, 0.68f, bz + 0.2f, 0.16f, 0.16f, true);
+
+            // porch roof running along the front of the ground floor, on white posts
+            Box(t, bx + 0.08f, 0.46f, front - 0.13f, bw - 0.1f, 0.035f, 0.26f, red, "PorchRoof");
+            for (int i = 0; i < 3; i++)
+                Box(t, bx - 0.2f + i * 0.28f, 0.25f, front - 0.24f, 0.025f, 0.42f, 0.025f, White, "PorchPost");
+            Box(t, bx + 0.08f, 0.065f, front - 0.12f, bw - 0.1f, 0.03f, 0.24f, concrete, "Porch");
+
+            // steep red gable roof, gable to the street, with the attic (third-storey) window in it
+            float ry = 0.05f + h;
+            Roof(t, bx, ry, bz, bw + 0.12f, 0.5f, bd + 0.14f, red, false);
+            MeshObj(MeshKit.Prism, t, new Vector3(bx, ry + 0.02f, front - 0.08f), new Vector3(0.44f, 0.32f, 0.03f), trim, 0f, "Gable");
+            Box(t, bx, ry + 0.13f, front - 0.1f, 0.1f, 0.12f, 0.02f, Glass, "AtticWindow");
+            Box(t, bx, ry + 0.13f, front - 0.105f, 0.13f, 0.15f, 0.015f, White, "AtticFrame");
+            Box(t, bx + 0.2f, ry + 0.33f, bz + 0.25f, 0.09f, 0.28f, 0.09f, new Color(0.6f, 0.3f, 0.22f), "Chimney");
+
+            // protruding side entrance on the left: a little box with a blue door and its own red roof
+            float ex = bx - bw / 2f - 0.11f, ez = bz - 0.12f;
+            Box(t, ex, 0.05f + 0.19f, ez, 0.22f, 0.38f, 0.3f, wall, "Entry");
+            Roof(t, ex, 0.43f, ez, 0.3f, 0.16f, 0.38f, red, true);
+            Box(t, ex, 0.2f, ez - 0.16f, 0.12f, 0.27f, 0.02f, blue, "SideDoor");
+            Box(t, ex, 0.065f, ez - 0.22f, 0.18f, 0.03f, 0.1f, concrete, "Step");
+
+            // ---- basketball half-court on the right ----
+            float cx = 0.66f, cz = 0.2f, cw = 0.5f, cd = 1.0f;
+            Box(t, cx, 0.056f, cz, cw, 0.02f, cd, court, "Court");
+            const float lw = 0.015f, ly = 0.068f;
+            Box(t, cx, ly, cz - cd / 2f + 0.03f, cw - 0.06f, 0.004f, lw, White, "Line");
+            Box(t, cx, ly, cz + cd / 2f - 0.03f, cw - 0.06f, 0.004f, lw, White, "Line");
+            Box(t, cx - cw / 2f + 0.03f, ly, cz, lw, 0.004f, cd - 0.06f, White, "Line");
+            Box(t, cx + cw / 2f - 0.03f, ly, cz, lw, 0.004f, cd - 0.06f, White, "Line");
+            Box(t, cx - 0.09f, ly, cz + 0.24f, lw, 0.004f, 0.46f, White, "Key");
+            Box(t, cx + 0.09f, ly, cz + 0.24f, lw, 0.004f, 0.46f, White, "Key");
+            Box(t, cx, ly, cz + 0.01f, 0.18f + lw, 0.004f, lw, White, "Key");
+            var circle = Prim(PrimitiveType.Cylinder, t, new Vector3(cx, ly - 0.001f, cz + 0.01f), new Vector3(0.22f, 0.002f, 0.22f), White, "Circle");
+            Prim(PrimitiveType.Cylinder, t, new Vector3(cx, ly, cz + 0.01f), new Vector3(0.19f, 0.003f, 0.19f), court, "CircleIn");
+            // hoop at the back
+            Box(t, cx, 0.3f, cz + cd / 2f - 0.02f, 0.025f, 0.5f, 0.025f, Steel, "Pole");
+            Box(t, cx, 0.52f, cz + cd / 2f - 0.06f, 0.18f, 0.12f, 0.015f, White, "Backboard");
+            Prim(PrimitiveType.Cylinder, t, new Vector3(cx, 0.48f, cz + cd / 2f - 0.11f), new Vector3(0.08f, 0.004f, 0.08f), new Color(0.9f, 0.4f, 0.12f), "Hoop");
+
+            // white picket fence: front (gaps for drive and path), right side and back
+            float fz = -hz + 0.02f;
+            Fence(t, new Vector3(-0.4f, 0, fz), new Vector3(-0.08f, 0, fz), White);
+            Fence(t, new Vector3(0.12f, 0, fz), new Vector3(hx, 0, fz), White);
+            Fence(t, new Vector3(hx, 0, fz), new Vector3(hx, 0, hz), White);
+            Fence(t, new Vector3(-hx, 0, hz), new Vector3(hx, 0, hz), White);
+            Fence(t, new Vector3(-hx, 0, -0.3f), new Vector3(-hx, 0, hz), White);
+
+            // bushes along the porch
+            Prim(PrimitiveType.Sphere, t, new Vector3(bx - 0.3f, 0.1f, front - 0.3f), new Vector3(0.14f, 0.12f, 0.14f), bush, "Bush");
+            Prim(PrimitiveType.Sphere, t, new Vector3(bx + 0.3f, 0.1f, front - 0.3f), new Vector3(0.14f, 0.12f, 0.14f), bush, "Bush");
         }
 
         /// <summary>
@@ -694,6 +864,7 @@ namespace MonsterMindClone
 
         static void Shop(Transform t, BuildingDef d)
         {
+            if (d.height >= 1.5f) { Tower(t, d); return; }
             float sx = d.sizeX, sz = d.sizeZ;
             Box(t, 0, 0.03f, 0, sx - 0.04f, 0.06f, sz - 0.04f, Sidewalk, "Lot");
             switch (d.id)
@@ -766,15 +937,31 @@ namespace MonsterMindClone
                 }
 
                 case "barbers":
-                    Box(t, 0, 0.32f, 0.08f, 0.8f, 0.6f, 0.7f, d.color, "Shop");
-                    Box(t, 0, 0.66f, 0.08f, 0.85f, 0.08f, 0.75f, new Color(0.25f, 0.35f, 0.6f), "Trim");
-                    Window(t, -0.15f, 0.3f, -0.28f, 0.35f, 0.3f);
-                    Box(t, 0.25f, 0.22f, -0.28f, 0.14f, 0.36f, 0.02f, Wood, "Door");
-                    Prim(PrimitiveType.Cylinder, t, new Vector3(0.38f, 0.35f, -0.38f), new Vector3(0.07f, 0.28f, 0.07f), White, "Pole");
-                    Prim(PrimitiveType.Cylinder, t, new Vector3(0.38f, 0.42f, -0.38f), new Vector3(0.075f, 0.06f, 0.075f), new Color(0.85f, 0.15f, 0.15f), "Stripe");
-                    Prim(PrimitiveType.Cylinder, t, new Vector3(0.38f, 0.28f, -0.38f), new Vector3(0.075f, 0.06f, 0.075f), new Color(0.2f, 0.3f, 0.75f), "Stripe");
-                    Label(t, "BARBER", new Vector3(0, 0.66f, -0.32f), 0.012f, Color.white);
+                {
+                    // 2x1, like the diner: a long shopfront with two big windows, a striped awning,
+                    // a door in the middle, the red/white/blue pole by the door and a bench out front
+                    Color trim = new Color(0.25f, 0.35f, 0.6f);
+                    Box(t, 0, 0.32f, 0.08f, 1.78f, 0.6f, 0.68f, d.color, "Shop");
+                    Box(t, 0, 0.66f, 0.08f, 1.84f, 0.08f, 0.74f, trim, "Trim");
+                    float fr = 0.08f - 0.34f - 0.011f;
+                    Window(t, -0.5f, 0.3f, fr, 0.55f, 0.3f);
+                    Window(t, 0.5f, 0.3f, fr, 0.55f, 0.3f);
+                    Box(t, 0, 0.22f, fr, 0.16f, 0.36f, 0.02f, Wood, "Door");
+                    // striped awning over the windows
+                    for (int i = 0; i < 12; i++)
+                        Box(t, -0.825f + i * 0.15f, 0.52f, fr - 0.1f, 0.15f, 0.03f, 0.2f, i % 2 == 0 ? new Color(0.85f, 0.15f, 0.15f) : White, "Awning");
+                    // barber pole by the door
+                    Prim(PrimitiveType.Cylinder, t, new Vector3(0.18f, 0.3f, fr - 0.08f), new Vector3(0.07f, 0.26f, 0.07f), White, "Pole");
+                    Prim(PrimitiveType.Cylinder, t, new Vector3(0.18f, 0.4f, fr - 0.08f), new Vector3(0.075f, 0.05f, 0.075f), new Color(0.85f, 0.15f, 0.15f), "Stripe");
+                    Prim(PrimitiveType.Cylinder, t, new Vector3(0.18f, 0.25f, fr - 0.08f), new Vector3(0.075f, 0.05f, 0.075f), new Color(0.2f, 0.3f, 0.75f), "Stripe");
+                    Prim(PrimitiveType.Sphere, t, new Vector3(0.18f, 0.58f, fr - 0.08f), Vector3.one * 0.08f, Steel, "Cap");
+                    // bench under the left window
+                    Box(t, -0.5f, 0.12f, fr - 0.16f, 0.4f, 0.03f, 0.1f, Wood, "Bench");
+                    Box(t, -0.66f, 0.06f, fr - 0.16f, 0.03f, 0.1f, 0.08f, Steel, "BenchLeg");
+                    Box(t, -0.34f, 0.06f, fr - 0.16f, 0.03f, 0.1f, 0.08f, Steel, "BenchLeg");
+                    Label(t, "BARBER SHOP", new Vector3(0, 0.66f, 0.08f - 0.38f), 0.014f, Color.white);
                     break;
+                }
 
                 case "florists":
                     Box(t, 0.2f, 0.32f, 0.05f, 1.3f, 0.6f, 0.6f, d.color, "Shop");
@@ -897,7 +1084,43 @@ namespace MonsterMindClone
 
             var turret = new GameObject("Turret").transform;
             turret.SetParent(t, false);
-            if (d.id == "flame_thrower")
+            if (d.id == "obliterator")
+            {
+                // squat armoured dome with a huge double barrel
+                turret.localPosition = new Vector3(0, 0.2f, 0);
+                Box(t, 0, 0.1f, 0, 0.7f, 0.2f, 0.7f, new Color(0.3f, 0.3f, 0.32f), "Base");
+                Prim(PrimitiveType.Sphere, turret, new Vector3(0, 0.1f, 0), new Vector3(0.55f, 0.35f, 0.55f), d.color, "Dome");
+                for (int i = -1; i <= 1; i += 2)
+                {
+                    var b = Prim(PrimitiveType.Cylinder, turret, new Vector3(i * 0.09f, 0.14f, 0.38f), new Vector3(0.1f, 0.25f, 0.1f), Steel, "Barrel");
+                    b.transform.localRotation = Quaternion.Euler(90, 0, 0);
+                }
+            }
+            else if (d.id == "sniper_tower")
+            {
+                // tall wooden lookout with a little cabin and a long rifle
+                for (int i = 0; i < 4; i++)
+                {
+                    float a = i * Mathf.PI / 2f + Mathf.PI / 4f;
+                    Box(t, Mathf.Cos(a) * 0.22f, 0.6f, Mathf.Sin(a) * 0.22f, 0.05f, 1.2f, 0.05f, Wood, "Leg");
+                }
+                Box(t, 0, 1.25f, 0, 0.5f, 0.08f, 0.5f, Wood, "Floor");
+                Box(t, 0, 1.55f, 0, 0.5f, 0.06f, 0.5f, new Color(0.35f, 0.25f, 0.18f), "Roof");
+                turret.localPosition = new Vector3(0, 1.3f, 0);
+                Prim(PrimitiveType.Capsule, turret, new Vector3(0, 0.12f, 0), new Vector3(0.12f, 0.12f, 0.12f), new Color(0.35f, 0.42f, 0.25f), "Sniper");
+                Box(turret, 0, 0.15f, 0.25f, 0.025f, 0.025f, 0.5f, Steel, "Barrel");
+            }
+            else if (d.id == "tesla_coil")
+            {
+                // metal mast with copper rings and a glowing ball on top
+                Prim(PrimitiveType.Cylinder, t, new Vector3(0, 0.05f, 0), new Vector3(0.5f, 0.05f, 0.5f), Steel, "Base");
+                Prim(PrimitiveType.Cylinder, t, new Vector3(0, 0.6f, 0), new Vector3(0.12f, 0.55f, 0.12f), new Color(0.35f, 0.38f, 0.42f), "Mast");
+                for (int i = 0; i < 4; i++)
+                    Prim(PrimitiveType.Cylinder, t, new Vector3(0, 0.35f + i * 0.2f, 0), new Vector3(0.3f - i * 0.04f, 0.02f, 0.3f - i * 0.04f), new Color(0.8f, 0.5f, 0.25f), "Coil");
+                turret.localPosition = new Vector3(0, 1.25f, 0);
+                Prim(PrimitiveType.Sphere, turret, Vector3.zero, Vector3.one * 0.25f, new Color(0.6f, 0.85f, 1f), "Orb");
+            }
+            else if (d.id == "flame_thrower")
             {
                 // fuel tanks behind a squat nozzle turret
                 for (int i = -1; i <= 1; i += 2)
@@ -1141,6 +1364,17 @@ namespace MonsterMindClone
                 Box(t, 0, 0.9f, 0.05f, 0.95f, 0.55f, 0.05f, White, "Board");
                 Box(t, 0, 0.9f, 0.02f, 0.88f, 0.48f, 0.02f, d.color, "Poster");
                 Label(t, "MONSTER\nMIND", new Vector3(0, 0.9f, 0.0f), 0.014f, new Color(0.75f, 0.15f, 0.12f));
+                return;
+            }
+            if (d.id == "irridium_ape")
+            {
+                // a shiny ape statue on a stone plinth
+                Box(t, 0, 0.1f, 0, 0.7f, 0.2f, 0.7f, new Color(0.55f, 0.55f, 0.52f), "Plinth");
+                var statue = new GameObject("Statue").transform;
+                statue.SetParent(t, false);
+                statue.localPosition = new Vector3(0, 0.2f, 0);
+                statue.localScale = Vector3.one * 0.6f;
+                MonsterModel(new MonsterDef { id = "ape", scale = 1f, color = d.color }, statue, false);
                 return;
             }
             var trunk = new Color(0.4f, 0.27f, 0.15f);
@@ -1460,6 +1694,50 @@ namespace MonsterMindClone
                         for (int k = 0; k < 3; k++)
                             Box(t, sx * 0.5f * s, 0.25f * s, (-0.25f + k * 0.25f) * s, 0.06f * s, 0.5f * s, 0.06f * s, Steel, "Leg").transform.localRotation = Quaternion.Euler(0, 0, sx * 20f);
                     }
+                    break;
+                case "frostbite": // snowman: three snowballs, coal eyes, carrot nose, stick arms
+                    Prim(PrimitiveType.Sphere, t, new Vector3(0, 0.4f * s, 0), Vector3.one * 0.8f * s, d.color, "Base");
+                    Prim(PrimitiveType.Sphere, t, new Vector3(0, 1.0f * s, 0), Vector3.one * 0.6f * s, d.color, "Middle");
+                    Prim(PrimitiveType.Sphere, t, new Vector3(0, 1.48f * s, 0), Vector3.one * 0.42f * s, d.color, "Head");
+                    Prim(PrimitiveType.Sphere, t, new Vector3(-0.08f * s, 1.55f * s, 0.18f * s), Vector3.one * 0.06f * s, new Color(0.1f, 0.1f, 0.1f), "Eye");
+                    Prim(PrimitiveType.Sphere, t, new Vector3(0.08f * s, 1.55f * s, 0.18f * s), Vector3.one * 0.06f * s, new Color(0.1f, 0.1f, 0.1f), "Eye");
+                    MeshObj(MeshKit.Cone, t, new Vector3(0, 1.48f * s, 0.2f * s), new Vector3(0.07f, 0.22f, 0.07f) * s, new Color(0.95f, 0.5f, 0.15f), 0, "Nose")
+                        .transform.localRotation = Quaternion.Euler(90, 0, 0);
+                    foreach (var sx in new[] { -1f, 1f })
+                        Box(t, sx * 0.45f * s, 1.1f * s, 0, 0.45f * s, 0.04f * s, 0.04f * s, Wood, "Arm").transform.localRotation = Quaternion.Euler(0, 0, sx * 25f);
+                    break;
+                case "mutant": // a giant brain with eyes on stubby legs
+                    Prim(PrimitiveType.Sphere, t, new Vector3(0, 0.75f * s, 0), new Vector3(0.75f, 0.6f, 0.85f) * s, d.color, "Brain");
+                    for (int k = 0; k < 5; k++)
+                        Prim(PrimitiveType.Sphere, t, new Vector3((k - 2) * 0.13f * s, 0.98f * s, ((k % 2) * 0.2f - 0.1f) * s), new Vector3(0.18f, 0.12f, 0.5f) * s,
+                            Color.Lerp(d.color, Color.white, 0.15f), "Fold");
+                    Prim(PrimitiveType.Sphere, t, new Vector3(-0.15f * s, 0.7f * s, 0.38f * s), Vector3.one * 0.16f * s, Color.white, "Eye");
+                    Prim(PrimitiveType.Sphere, t, new Vector3(0.15f * s, 0.7f * s, 0.38f * s), Vector3.one * 0.16f * s, Color.white, "Eye");
+                    Prim(PrimitiveType.Sphere, t, new Vector3(-0.15f * s, 0.7f * s, 0.45f * s), Vector3.one * 0.07f * s, Color.black, "Pupil");
+                    Prim(PrimitiveType.Sphere, t, new Vector3(0.15f * s, 0.7f * s, 0.45f * s), Vector3.one * 0.07f * s, Color.black, "Pupil");
+                    foreach (var sx in new[] { -1f, 1f })
+                        Prim(PrimitiveType.Capsule, t, new Vector3(sx * 0.2f * s, 0.25f * s, 0), new Vector3(0.14f, 0.25f, 0.14f) * s, Color.Lerp(d.color, Color.black, 0.2f), "Leg");
+                    break;
+                case "red_ant": // three body segments, six legs, jaws and antennae
+                    Prim(PrimitiveType.Sphere, t, new Vector3(0, 0.45f * s, -0.45f * s), new Vector3(0.5f, 0.45f, 0.6f) * s, d.color, "Abdomen");
+                    Prim(PrimitiveType.Sphere, t, new Vector3(0, 0.45f * s, 0), new Vector3(0.3f, 0.3f, 0.4f) * s, d.color, "Thorax");
+                    Prim(PrimitiveType.Sphere, t, new Vector3(0, 0.55f * s, 0.35f * s), new Vector3(0.38f, 0.34f, 0.36f) * s, d.color, "Head");
+                    Prim(PrimitiveType.Sphere, t, new Vector3(0.12f * s, 0.62f * s, 0.48f * s), Vector3.one * 0.1f * s, new Color(0.4f, 0.9f, 0.3f), "Eye");
+                    foreach (var sx in new[] { -1f, 1f })
+                    {
+                        Box(t, sx * 0.08f * s, 0.45f * s, 0.6f * s, 0.05f * s, 0.05f * s, 0.2f * s, new Color(0.3f, 0.1f, 0.08f), "Jaw").transform.localRotation = Quaternion.Euler(0, -sx * 25f, 0);
+                        Box(t, sx * 0.1f * s, 0.85f * s, 0.5f * s, 0.02f * s, 0.4f * s, 0.02f * s, new Color(0.3f, 0.1f, 0.08f), "Antenna").transform.localRotation = Quaternion.Euler(30, 0, sx * 20f);
+                        for (int k = 0; k < 3; k++)
+                            Box(t, sx * 0.3f * s, 0.25f * s, (-0.15f + k * 0.15f) * s, 0.04f * s, 0.5f * s, 0.04f * s, new Color(0.35f, 0.75f, 0.3f), "Leg").transform.localRotation = Quaternion.Euler(0, 0, sx * 40f);
+                    }
+                    break;
+                case "pink_wing": // round body with big bat-like wings
+                    Prim(PrimitiveType.Sphere, t, new Vector3(0, 0.9f * s, 0), new Vector3(0.5f, 0.45f, 0.7f) * s, d.color, "Body");
+                    Prim(PrimitiveType.Sphere, t, new Vector3(0, 1.05f * s, 0.38f * s), Vector3.one * 0.3f * s, d.color, "Head");
+                    Prim(PrimitiveType.Sphere, t, new Vector3(-0.08f * s, 1.1f * s, 0.52f * s), Vector3.one * 0.07f * s, Color.black, "Eye");
+                    Prim(PrimitiveType.Sphere, t, new Vector3(0.08f * s, 1.1f * s, 0.52f * s), Vector3.one * 0.07f * s, Color.black, "Eye");
+                    foreach (var sx in new[] { -1f, 1f })
+                        Box(t, sx * 0.55f * s, 1.0f * s, 0, 0.8f * s, 0.04f * s, 0.5f * s, Color.Lerp(d.color, Color.black, 0.15f), "Wing").transform.localRotation = Quaternion.Euler(0, 0, sx * 15f);
                     break;
                 default: // giant ape
                     Prim(PrimitiveType.Sphere, t, new Vector3(0, 0.95f * s, 0), new Vector3(0.85f, 0.9f, 0.65f) * s, d.color, "Body");

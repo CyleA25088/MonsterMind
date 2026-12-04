@@ -135,11 +135,12 @@ namespace MonsterMindClone
 
             if (def.trap) { CheckTrap(gm); return; }
 
+            FrostEffect();
             if (def.mobile) Drive();
 
             if (def.category == BuildingCategory.Defense)
             {
-                cooldown -= Time.deltaTime;
+                cooldown -= Time.deltaTime * SlowFactor;   // frozen by Frostbite: reloads much slower
                 if (!def.manual && IsFunctional) AutoFire(gm);
                 if (payload != null) payload.gameObject.SetActive(cooldown <= 0f);   // empty pit until the next missile is ready
             }
@@ -164,6 +165,20 @@ namespace MonsterMindClone
         const float TurnSpeed = 70f, RollSpeed = 0.7f;
 
         static float YawOf(Vector2Int h) { return Mathf.Atan2(h.x, h.y) * Mathf.Rad2Deg; }
+
+        /// <summary>Tanks: the direction they face (saved with an enemy town so they come back the same way round).</summary>
+        public float TankYaw
+        {
+            get { return yaw; }
+            set
+            {
+                yaw = targetYaw = value;
+                float r = value * Mathf.Deg2Rad;
+                heading = new Vector2Int(Mathf.RoundToInt(Mathf.Sin(r)), Mathf.RoundToInt(Mathf.Cos(r)));
+                if (heading == Vector2Int.zero) heading = new Vector2Int(0, 1);
+                if (visual != null) visual.transform.localRotation = Quaternion.Euler(0, yaw, 0);
+            }
+        }
 
         bool FreeCell(Vector2Int c) { return town.Drivable(c.x, c.y, this); }
 
@@ -206,10 +221,49 @@ namespace MonsterMindClone
             }
             if (inRange.x >= 0) goal = inRange;
             if (goal == start) return false;
-            // walk back from the goal to find the first step
-            var cur = goal;
-            while (cameFrom[cur.x, cur.y] != start) cur = cameFrom[cur.x, cur.y];
-            step = cur - start;
+
+            // Several routes are often equally short. Pick the first step that (1) is still on a shortest route,
+            // (2) goes along the axis with the LONGER distance left to cover, and (3) on a tie keeps the current
+            // heading - so the tank drives long straight legs instead of zig-zagging and re-turning every tile.
+            var distG = new int[n, n];
+            for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) distG[i, j] = -1;
+            var q2 = new Queue<Vector2Int>();
+            distG[goal.x, goal.y] = 0;
+            q2.Enqueue(goal);
+            while (q2.Count > 0)
+            {
+                var c = q2.Dequeue();
+                if (c == start) break;
+                foreach (var dir in Compass)
+                {
+                    var nb = c + dir;
+                    if (!town.InBounds(nb.x, nb.y) || distG[nb.x, nb.y] >= 0) continue;
+                    if (nb != start && !FreeCell(nb)) continue;
+                    distG[nb.x, nb.y] = distG[c.x, c.y] + 1;
+                    q2.Enqueue(nb);
+                }
+            }
+            int here = distG[start.x, start.y];
+            Vector2Int left = goal - start;
+            Vector2Int best = Vector2Int.zero;
+            float bestScore = float.MinValue;
+            foreach (var dir in Compass)
+            {
+                var nb = start + dir;
+                if (!town.InBounds(nb.x, nb.y) || !FreeCell(nb)) continue;
+                if (here >= 0 && distG[nb.x, nb.y] != here - 1) continue;          // must stay on a shortest route
+                float along = dir.x != 0 ? Mathf.Abs(left.x) : Mathf.Abs(left.y);   // how far there is to go this way
+                float score = along * 10f + (dir == heading ? 1f : 0f);
+                if (score > bestScore) { bestScore = score; best = dir; }
+            }
+            if (best == Vector2Int.zero)
+            {
+                // fallback: first step of the BFS route
+                var cur = goal;
+                while (cameFrom[cur.x, cur.y] != start) cur = cameFrom[cur.x, cur.y];
+                best = cur - start;
+            }
+            step = best;
             return true;
         }
 
@@ -230,11 +284,12 @@ namespace MonsterMindClone
                     float best = float.MaxValue;
                     foreach (var m in GameManager.I.monsters)
                     {
-                        if (m == null || m.Dead) continue;
+                        if (m == null || m.Dead || m.Waiting) continue;
                         float dist = Vector3.Distance(Flat(m.transform.position), Flat(Center));
                         if (dist < best) { best = dist; target = m; }
                     }
-                    if (target == null || best <= def.range * 0.8f) break;   // nothing to chase, or already in range
+                    // nothing to chase, already in range, or the monster's still too far off to bother (more than 1.5x range)
+                    if (target == null || best <= def.range * 0.8f || best > def.range * 1.5f) break;
                     Vector2Int step;
                     if (!NextStepTowards(target.transform.position, out step)) break;   // already as close as it can get
                     if (step == heading) { StartRoll(); break; }
@@ -245,7 +300,7 @@ namespace MonsterMindClone
                 }
 
                 case DriveState.Turn:
-                    yaw = Mathf.MoveTowardsAngle(yaw, targetYaw, TurnSpeed * Time.deltaTime);
+                    yaw = Mathf.MoveTowardsAngle(yaw, targetYaw, TurnSpeed * Time.deltaTime * SlowFactor);
                     if (Mathf.Abs(Mathf.DeltaAngle(yaw, targetYaw)) < 0.5f)
                     {
                         yaw = targetYaw;
@@ -255,7 +310,7 @@ namespace MonsterMindClone
                     break;
 
                 case DriveState.Roll:
-                    transform.position = Vector3.MoveTowards(transform.position, rollTo, RollSpeed * Time.deltaTime);
+                    transform.position = Vector3.MoveTowards(transform.position, rollTo, RollSpeed * Time.deltaTime * SlowFactor);
                     if ((transform.position - rollTo).sqrMagnitude < 0.0001f)
                     {
                         transform.position = rollTo;
@@ -276,13 +331,36 @@ namespace MonsterMindClone
             driveState = DriveState.Roll;
         }
 
+        // ---------- frost (Frostbite's breath) ----------
+        /// <summary>Frozen defenses reload (and tanks drive) at 40% speed until the frost wears off.</summary>
+        public float frozenUntil;
+        float frostPuff;
+        public bool Frozen { get { return Time.time < frozenUntil; } }
+        float SlowFactor { get { return Frozen ? 0.4f : 1f; } }
+
+        public void Freeze(float seconds)
+        {
+            if (destroyed) return;
+            frozenUntil = Mathf.Max(frozenUntil, Time.time + seconds);
+        }
+
+        void FrostEffect()
+        {
+            if (!Frozen || destroyed) return;
+            frostPuff -= Time.deltaTime;
+            if (frostPuff > 0f) return;
+            frostPuff = 0.35f;
+            Vector3 o = new Vector3(Random.Range(-0.3f, 0.3f) * def.sizeX, Random.Range(0.1f, Mathf.Max(0.3f, def.height)), Random.Range(-0.3f, 0.3f) * def.sizeZ);
+            Puff.Spawn(Center + o, 0.12f, 0.35f, new Color(0.8f, 0.93f, 1f), 0.9f, 0.15f, 0.8f);
+        }
+
         void AutoFire(GameManager gm)
         {
             Monster best = null;
             float bestD = def.range;
             foreach (var m in gm.monsters)
             {
-                if (m == null || m.Dead) continue;
+                if (m == null || m.Dead || m.Waiting) continue;
                 float d = Vector3.Distance(Flat(m.transform.position), Flat(Center));
                 if (d <= bestD) { bestD = d; best = m; }
             }
@@ -299,7 +377,7 @@ namespace MonsterMindClone
                 case "fire":
                     // a burst of flame that hits every monster in reach
                     foreach (var m in new List<Monster>(gm.monsters))
-                        if (m != null && !m.Dead && DistanceFrom(m.transform.position) <= def.range) m.TakeDamage(def.damage);
+                        if (m != null && !m.Dead && !m.Waiting && DistanceFrom(m.transform.position) <= def.range) m.TakeDamage(def.damage);
                     for (int i = 0; i < 10; i++)
                     {
                         Vector3 o = new Vector3(Random.Range(-1f, 1f), 0, Random.Range(-1f, 1f)) * (def.range * 0.8f + def.sizeX * 0.5f);
@@ -307,7 +385,7 @@ namespace MonsterMindClone
                     }
                     break;
                 case "beam":
-                    Beam.Spawn(muzzle, best.AimPoint, def.id == "ionray" ? new Color(0.35f, 0.85f, 1f) : new Color(0.85f, 0.45f, 1f));
+                    Beam.Spawn(muzzle, best.AimPoint, def.id == "ionray" ? new Color(0.35f, 0.85f, 1f) : def.id == "tesla_coil" ? new Color(0.9f, 0.95f, 1f) : new Color(0.85f, 0.45f, 1f));
                     best.TakeDamage(def.damage);
                     break;
                 case "rocket":
@@ -329,12 +407,12 @@ namespace MonsterMindClone
         {
             bool trigger = false;
             foreach (var m in gm.monsters)
-                if (m != null && !m.Dead && (!def.airOnly || m.def.flying) && DistanceFrom(m.transform.position) <= def.range) { trigger = true; break; }
+                if (m != null && !m.Dead && !m.Waiting && (!def.airOnly || m.def.flying) && DistanceFrom(m.transform.position) <= def.range) { trigger = true; break; }
             if (!trigger) return;
 
             Explosion.Spawn(Center + (def.airOnly ? Vector3.up * 0.9f : Vector3.zero), def.splashRadius);
             foreach (var m in new List<Monster>(gm.monsters))
-                if (m != null && !m.Dead && (!def.airOnly || m.def.flying) && Vector3.Distance(Flat(m.transform.position), Flat(Center)) <= def.splashRadius)
+                if (m != null && !m.Dead && !m.Waiting && (!def.airOnly || m.def.flying) && Vector3.Distance(Flat(m.transform.position), Flat(Center)) <= def.splashRadius)
                     m.TakeDamage(def.damage);
             if (gm.selected == this) gm.selected = null;
             town.Remove(this);

@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace MonsterMindClone
 {
-    /// <summary>Orthographic isometric camera. WASD/arrows or right/middle-drag to pan, scroll to zoom.</summary>
+    /// <summary>Orthographic isometric camera. WASD/arrows or right/middle-drag to pan, scroll to zoom; on touch screens drag to pan and pinch to zoom.</summary>
     [RequireComponent(typeof(Camera))]
     public class IsoCamera : MonoBehaviour
     {
@@ -46,7 +46,7 @@ namespace MonsterMindClone
             Vector3 right = transform.right; right.y = 0; right.Normalize();
             Vector3 fwd = transform.forward; fwd.y = 0; fwd.Normalize();
 
-            Vector2 axis = GameManager.I != null && GameManager.I.signEditing ? Vector2.zero : InputShim.PanAxis; // typing on the sign shouldn't pan
+            Vector2 axis = GameManager.I != null && GameManager.I.Typing ? Vector2.zero : InputShim.PanAxis; // typing on the sign shouldn't pan
             focus += (right * axis.x + fwd * axis.y) * size * 1.2f * Time.unscaledDeltaTime;
 
             if (panning)
@@ -77,6 +77,20 @@ namespace MonsterMindClone
             }
             else dragging = false;
             lastMouse = mouse;
+
+            // touch: one-finger drag pans, pinch zooms
+            if (TouchInput.TouchMode)
+            {
+                Vector2 td = TouchInput.PanDelta;
+                if (td != Vector2.zero)
+                {
+                    panning = false;
+                    float worldPerPixel = 2f * size / Screen.height;
+                    focus -= (right * td.x + fwd * td.y / Mathf.Sin(pitch * Mathf.Deg2Rad)) * worldPerPixel;
+                }
+                if (!Mathf.Approximately(TouchInput.PinchRatio, 1f))
+                    size = Mathf.Clamp(size / TouchInput.PinchRatio, minSize, maxSize);
+            }
 
             if (!InputShim.PointerOverUI)
             {

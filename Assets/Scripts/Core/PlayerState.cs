@@ -14,6 +14,16 @@ namespace MonsterMindClone
         public float buildRemaining;
         public float incomeTimer;
         public bool destroyed;
+        public float yaw;          // tanks: which way the turret/hull is facing
+    }
+
+    /// <summary>An enemy town the way you left it: what's wrecked, how hurt everything is, where the tanks are.</summary>
+    [Serializable]
+    public class SavedTown
+    {
+        public string id;
+        public int size;
+        public List<SavedBuilding> buildings = new List<SavedBuilding>();
     }
 
     [Serializable]
@@ -36,6 +46,11 @@ namespace MonsterMindClone
         public List<SavedBuilding> buildings = new List<SavedBuilding>();
         public List<MonsterCount> monsters = new List<MonsterCount>();
         public List<string> beatenTowns = new List<string>();
+        public List<SavedTown> enemyTowns = new List<SavedTown>();   // enemy towns as you last left them
+
+        public SavedTown GetEnemyTown(string id) { return enemyTowns.Find(t => t.id == id); }
+        public void SetEnemyTown(SavedTown t) { enemyTowns.RemoveAll(e => e.id == t.id); enemyTowns.Add(t); }
+        public void ClearEnemyTown(string id) { enemyTowns.RemoveAll(e => e.id == id); }
         /// <summary>Buildings you own but haven't placed yet (rewards). Placing them is free.</summary>
         public List<MonsterCount> items = new List<MonsterCount>();
         /// <summary>Collectable items picked up from smashed buildings (traded in at the collection book).</summary>
@@ -126,12 +141,13 @@ namespace MonsterMindClone
             else if (File.Exists(PathOnDisk)) File.Delete(PathOnDisk);
         }
 
-        /// <summary>Seconds since last save (for offline income/build progress), capped at 24h.</summary>
+        /// <summary>Real time since the last save (for income and building while the game was closed), up to 30 days.
+        /// Uses the computer's clock in UTC, so time zones and daylight saving don't matter; a clock set backwards gives 0.</summary>
         public float OfflineSeconds()
         {
             if (lastSaveTicks <= 0) return 0f;
             double s = (DateTime.UtcNow - new DateTime(lastSaveTicks, DateTimeKind.Utc)).TotalSeconds;
-            return (float)Math.Max(0, Math.Min(s, 86400));
+            return (float)Math.Max(0, Math.Min(s, 30 * 86400));
         }
     }
 }

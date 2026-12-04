@@ -16,6 +16,14 @@ namespace MonsterMindClone
         static readonly Queue<string> queue = new Queue<string>();
         static readonly HashSet<string> queued = new HashSet<string>();
         static Camera cam;
+        static readonly Dictionary<string, int> tries = new Dictionary<string, int>();
+
+        static bool IsBlank(Texture2D t)
+        {
+            var px = t.GetPixels32();
+            for (int i = 0; i < px.Length; i += 7) if (px[i].a > 8) return false;
+            return true;
+        }
 
         /// <summary>Key format: "b:&lt;id&gt;" for buildings, "m:&lt;id&gt;" for monsters.</summary>
         public static Texture2D Get(string key)
@@ -35,8 +43,19 @@ namespace MonsterMindClone
             if (queue.Count == 0) return;
             string key = queue.Dequeue();
             queued.Remove(key);
-            try { cache[key] = Render(key); }
-            catch (System.Exception e) { Debug.LogWarning("Thumbnail failed for " + key + ": " + e.Message); cache[key] = null; }
+            Texture2D tex = null;
+            try { tex = Render(key); }
+            catch (System.Exception e) { Debug.LogWarning("Thumbnail failed for " + key + ": " + e); }
+            // a failed or empty render (e.g. the model wasn't ready yet) is tried again a few times instead of
+            // leaving the card blank for the rest of the session
+            if (tex == null || IsBlank(tex))
+            {
+                int n; tries.TryGetValue(key, out n);
+                tries[key] = n + 1;
+                if (n + 1 < 4) { if (tex != null) Object.Destroy(tex); return; }   // not cached: Get() queues it again
+                Debug.LogWarning("Thumbnail for " + key + " came out empty " + (n + 1) + " times; giving up.");
+            }
+            cache[key] = tex;
         }
 
         static Texture2D Render(string key)

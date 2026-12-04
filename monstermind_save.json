@@ -3,8 +3,8 @@
     "bucks": 11,
     "xp": 270,
     "level": 16,
-    "raidTimer": 281.7940673828125,
-    "lastSaveTicks": 639318044117250025,
+    "raidTimer": 272.4029846191406,
+    "lastSaveTicks": 639319447274420768,
     "buildings": [
         {
             "defId": "town_hall",
@@ -12,7 +12,7 @@
             "z": 13,
             "hp": 900,
             "buildRemaining": 0.0,
-            "incomeTimer": 173.41551208496094,
+            "incomeTimer": 300.0,
             "destroyed": false
         },
         {
@@ -210,7 +210,7 @@
             "z": 11,
             "hp": 110,
             "buildRemaining": 0.0,
-            "incomeTimer": 140.90565490722656,
+            "incomeTimer": 300.0,
             "destroyed": false
         },
         {
@@ -219,7 +219,7 @@
             "z": 18,
             "hp": 45,
             "buildRemaining": 0.0,
-            "incomeTimer": 80.46869659423828,
+            "incomeTimer": 120.0,
             "destroyed": false
         },
         {
@@ -228,7 +228,7 @@
             "z": 16,
             "hp": 65,
             "buildRemaining": 0.0,
-            "incomeTimer": 5.29331111907959,
+            "incomeTimer": 900.0,
             "destroyed": false
         },
         {

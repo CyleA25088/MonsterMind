@@ -12,6 +12,14 @@ namespace MonsterMindClone
     /// </summary>
     public static class InputShim
     {
+        // On a touch screen (see TouchInput): the "mouse" is the finger, a tap counts as a left click, and
+        // finger drags pan the map instead of acting as a held mouse button.
+        public static Vector2 MousePosition { get { return TouchInput.TouchMode ? TouchInput.Position : RawMouse; } }
+        public static bool LeftDown { get { return TouchInput.TouchMode ? TouchInput.Tap : RawLeftDown; } }
+        public static bool LeftUp { get { return TouchInput.TouchMode ? TouchInput.Tap : RawLeftUp; } }
+        public static bool LeftHeld { get { return TouchInput.TouchMode ? false : RawLeftHeld; } }
+        public static bool DragHeld { get { return TouchInput.TouchMode ? false : RawDragHeld; } }
+
         /// <summary>Screen rects (GUI space, top-left origin) covered by UI this frame.</summary>
         public static readonly List<Rect> UiBlockers = new List<Rect>();
 
@@ -27,12 +35,12 @@ namespace MonsterMindClone
         }
 
 #if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
-        public static Vector2 MousePosition { get { return Mouse.current != null ? Mouse.current.position.ReadValue() : Vector2.zero; } }
-        public static bool LeftDown { get { return Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame; } }
-        public static bool LeftUp { get { return Mouse.current != null && Mouse.current.leftButton.wasReleasedThisFrame; } }
-        public static bool LeftHeld { get { return Mouse.current != null && Mouse.current.leftButton.isPressed; } }
+        static Vector2 RawMouse { get { return Mouse.current != null ? Mouse.current.position.ReadValue() : Vector2.zero; } }
+        static bool RawLeftDown { get { return Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame; } }
+        static bool RawLeftUp { get { return Mouse.current != null && Mouse.current.leftButton.wasReleasedThisFrame; } }
+        static bool RawLeftHeld { get { return Mouse.current != null && Mouse.current.leftButton.isPressed; } }
         public static bool RightDown { get { return Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame; } }
-        public static bool DragHeld { get { return Mouse.current != null && (Mouse.current.rightButton.isPressed || Mouse.current.middleButton.isPressed); } }
+        static bool RawDragHeld { get { return Mouse.current != null && (Mouse.current.rightButton.isPressed || Mouse.current.middleButton.isPressed); } }
         public static float Scroll
         {
             get
@@ -55,15 +63,15 @@ namespace MonsterMindClone
         }
         public static bool CancelDown { get { return KD(Key.Escape); } }
         /// <summary>Any key, mouse button or touch went down this frame (used to unlock browser audio).</summary>
-        public static bool AnyDown { get { return (Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame) || LeftDown || RightDown
+        public static bool AnyDown { get { return (Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame) || RawLeftDown || RightDown
             || (Touchscreen.current != null && Touchscreen.current.primaryTouch.press.wasPressedThisFrame); } }
 #else
-        public static Vector2 MousePosition { get { return Input.mousePosition; } }
-        public static bool LeftDown { get { return Input.GetMouseButtonDown(0); } }
-        public static bool LeftUp { get { return Input.GetMouseButtonUp(0); } }
-        public static bool LeftHeld { get { return Input.GetMouseButton(0); } }
+        static Vector2 RawMouse { get { return Input.mousePosition; } }
+        static bool RawLeftDown { get { return Input.GetMouseButtonDown(0); } }
+        static bool RawLeftUp { get { return Input.GetMouseButtonUp(0); } }
+        static bool RawLeftHeld { get { return Input.GetMouseButton(0); } }
         public static bool RightDown { get { return Input.GetMouseButtonDown(1); } }
-        public static bool DragHeld { get { return Input.GetMouseButton(1) || Input.GetMouseButton(2); } }
+        static bool RawDragHeld { get { return Input.GetMouseButton(1) || Input.GetMouseButton(2); } }
         public static float Scroll
         {
             get

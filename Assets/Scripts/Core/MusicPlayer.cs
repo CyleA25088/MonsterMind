@@ -101,7 +101,7 @@ namespace MonsterMindClone
             foreach (var s in new[] { a, b })
             {
                 float goal = s == current ? Target : 0f;
-                s.volume = Mathf.MoveTowards(s.volume, goal, step * Mathf.Max(Target, 0.05f));
+                s.volume = Mathf.MoveTowards(s.volume, goal, step * Mathf.Max(Mathf.Max(Target, s.volume), 0.05f));   // fade speed follows the louder end, so turning it down is quick too
                 if (s != current && s.volume <= 0.001f && s.isPlaying) s.Stop();
             }
         }

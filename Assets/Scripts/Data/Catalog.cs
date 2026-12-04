@@ -92,6 +92,7 @@ namespace MonsterMindClone
         public string tagline;             // shown on the map
         public string taunt;               // what the owner shouts when you arrive
         public bool hidden;                // not on the world map (tutorial towns)
+        public SavedTown snapshot;         // a friend's town downloaded from the server (attacked as-is, never saved)
         public Dictionary<string, int> requiredMonsters = new Dictionary<string, int>();
 
         public string ObjectiveText
@@ -213,6 +214,9 @@ namespace MonsterMindClone
             Add(new BuildingDef { id = "budget_bungalow", name = "Budget Bungalow", desc = "Cheap, small population increase.",
                 category = BuildingCategory.Residential, sizeX = 2, sizeZ = 2, costCoins = 1500, costBucks = 7, maxHp = 180, popDelta = 22,
                 buildSeconds = 6, unlockLevel = 1, roofColor = C("#7a2a1a"), height = 0.5f });
+            Add(new BuildingDef { id = "trailer", name = "Trailer", desc = "Small and cheap.",
+                category = BuildingCategory.Residential, sizeX = 1, sizeZ = 1, costCoins = 2500, costBucks = 9, maxHp = 135, popDelta = 15,
+                buildSeconds = 30, unlockLevel = 2 /* EST */, color = C("#c9d4dc"), height = 0.45f });
             Add(new BuildingDef { id = "uptown_bungalow", name = "Uptown Bungalow", desc = "Well priced and pretty.",
                 category = BuildingCategory.Residential, sizeX = 2, sizeZ = 2, costCoins = 3000 /* EST */, costBucks = 12 /* EST */, maxHp = 200, popDelta = 30,
                 buildSeconds = 30, unlockLevel = 2, roofColor = C("#2f5d6b"), height = 0.55f });
@@ -237,7 +241,7 @@ namespace MonsterMindClone
                 category = BuildingCategory.Commercial, sizeX = 2, sizeZ = 2, costCoins = 1100, costBucks = 16, maxHp = 300, popDelta = -38,
                 buildSeconds = 10, income = 95, incomeSeconds = 300, unlockLevel = 2, color = C("#e65b4f"), height = 0.8f });
             Add(new BuildingDef { id = "barbers", name = "Barbers", desc = "Good revenue, takes time though.",
-                category = BuildingCategory.Commercial, costCoins = 2000 /* EST */, costBucks = 14 /* EST */, maxHp = 190, popDelta = -24,
+                category = BuildingCategory.Commercial, sizeX = 2, sizeZ = 1, costCoins = 2000 /* EST */, costBucks = 14 /* EST */, maxHp = 190, popDelta = -24,
                 buildSeconds = 45, income = 20, incomeSeconds = 1200, unlockLevel = 2, color = C("#e9e4da"), height = 0.7f });
             Add(new BuildingDef { id = "florists", name = "Florists", desc = "Excellent revenue over time.",
                 category = BuildingCategory.Commercial, sizeX = 2, sizeZ = 1, costCoins = 4000, costBucks = 24, maxHp = 150, popDelta = -15,
@@ -309,6 +313,75 @@ namespace MonsterMindClone
                 buildSeconds = 21600, manual = true, damage = 170, reload = 45f, splashRadius = 2.2f /* EST */, range = 99f, unlockLevel = 25,
                 color = C("#7d8a8a"), height = 0.5f });
 
+            // ----- added 2026-12-03 from the team's stats reference. EST = not in the original; tune in playtesting.
+            // Homes
+            Add(new BuildingDef { id = "hive_tower", name = "The Hive Tower", desc = "Sturdy. Huge population. Great against Lizartors.",
+                category = BuildingCategory.Residential, sizeX = 2, sizeZ = 2, costCoins = 12000 /* EST */, costBucks = 45 /* EST */, maxHp = 1250,
+                popDelta = 140, buildSeconds = 3600 /* EST */, unlockLevel = 15 /* EST */, color = C("#c9a24a"), height = 1.8f });
+            Add(new BuildingDef { id = "luxury_apartments", name = "Luxury Apartment Block", desc = "Plenty of room for plenty of people." /* EST */,
+                category = BuildingCategory.Residential, sizeX = 2, sizeZ = 2, costCoins = 8000 /* EST */, costBucks = 30 /* EST */, maxHp = 600 /* EST */,
+                popDelta = 80 /* EST */, buildSeconds = 1800 /* EST */, unlockLevel = 10 /* EST */, color = C("#b88a6a"), height = 1.5f });
+            Add(new BuildingDef { id = "spire_residence", name = "Spire Residence", desc = "A tall, pointy home for lots of residents." /* EST */,
+                category = BuildingCategory.Residential, sizeX = 2, sizeZ = 2, costCoins = 10000 /* EST */, costBucks = 38 /* EST */, maxHp = 800 /* EST */,
+                popDelta = 100 /* EST */, buildSeconds = 2400 /* EST */, unlockLevel = 12 /* EST */, color = C("#8a93a8"), height = 2.0f });
+            Add(new BuildingDef { id = "modern_house", name = "Modern House", desc = "A sleek villa for the well-off." /* EST */,
+                category = BuildingCategory.Residential, sizeX = 2, sizeZ = 2, costCoins = 9000 /* EST */, costBucks = 35 /* EST */, maxHp = 500 /* EST */,
+                popDelta = 60 /* EST */, buildSeconds = 1800 /* EST */, unlockLevel = 11 /* EST */, color = C("#e6e3da"), height = 0.9f });
+            Add(new BuildingDef { id = "modern_house_pool", name = "Modern House + Pool", desc = "A sleek villa with its own pool." /* EST */,
+                category = BuildingCategory.Residential, sizeX = 2, sizeZ = 2, costCoins = 11000 /* EST */, costBucks = 40 /* EST */, maxHp = 550 /* EST */,
+                popDelta = 70 /* EST */, buildSeconds = 2400 /* EST */, unlockLevel = 13 /* EST */, color = C("#dcd8cc"), height = 0.9f });
+            Add(new BuildingDef { id = "zenith_tower", name = "Zenith Tower", desc = "The tallest home in town." /* EST */,
+                category = BuildingCategory.Residential, sizeX = 2, sizeZ = 2, costCoins = 15000 /* EST */, costBucks = 50 /* EST */, maxHp = 1000 /* EST */,
+                popDelta = 120 /* EST */, buildSeconds = 3600 /* EST */, unlockLevel = 16 /* EST */, color = C("#5f7f9a"), height = 2.3f });
+            // Shops
+            Add(new BuildingDef { id = "casino", name = "The Casino", desc = "Unrivalled revenue. Long collection period. Beautiful building.",
+                category = BuildingCategory.Commercial, sizeX = 2, sizeZ = 2, costBucks = 55, maxHp = 650, popDelta = -84, buildSeconds = 3600,
+                income = 5000, incomeSeconds = 21600, unlockLevel = 10 /* EST */, color = C("#b0303a"), height = 1.2f });
+            Add(new BuildingDef { id = "savings_bank", name = "The Savings Bank", desc = "Huge revenue. Built like Fort Knox. Cha-ching!",
+                category = BuildingCategory.Commercial, sizeX = 2, sizeZ = 2, costCoins = 12000 /* EST */, costBucks = 45 /* EST */, maxHp = 2000, popDelta = -60 /* EST */,
+                buildSeconds = 3600 /* EST */, income = 4000, incomeSeconds = 28800, unlockLevel = 12 /* EST */, color = C("#d8d0bc"), height = 1.1f });
+            Add(new BuildingDef { id = "department_store", name = "Department Store", desc = "Awesome revenue. Fortress-like health. Luxury of the highest order!",
+                category = BuildingCategory.Commercial, sizeX = 2, sizeZ = 2, costCoins = 14000 /* EST */, costBucks = 50 /* EST */, maxHp = 1100, popDelta = -70 /* EST */,
+                buildSeconds = 3600 /* EST */, income = 5000, incomeSeconds = 18000, unlockLevel = 13 /* EST */, color = C("#c98a4a"), height = 1.3f });
+            Add(new BuildingDef { id = "skyscraper", name = "The Skyscraper", desc = "Mega revenue. Incredible health. The pinnacle of success!",
+                category = BuildingCategory.Commercial, sizeX = 2, sizeZ = 2, costCoins = 40000 /* EST */, costBucks = 90 /* EST */, maxHp = 4000, popDelta = -120 /* EST */,
+                buildSeconds = 7200 /* EST */, income = 20000, incomeSeconds = 79200, unlockLevel = 20 /* EST */, color = C("#7f8c99"), height = 2.6f });
+            Add(new BuildingDef { id = "nuclear_plant", name = "Nuclear Power Plant", desc = "Massive revenue. Huge health. Radiates power!",
+                category = BuildingCategory.Commercial, sizeX = 2, sizeZ = 2, costCoins = 30000 /* EST */, costBucks = 80 /* EST */, maxHp = 2000, popDelta = -100 /* EST */,
+                buildSeconds = 7200 /* EST */, income = 10000, incomeSeconds = 43200, unlockLevel = 18 /* EST */, color = C("#9aa39a"), height = 1.6f });
+            Add(new BuildingDef { id = "bowling_alley", name = "Bowling Alley", desc = "Big revenue. Long collection time. Strike!",
+                category = BuildingCategory.Commercial, sizeX = 2, sizeZ = 2, costCoins = 9000 /* EST */, costBucks = 35 /* EST */, maxHp = 350, popDelta = -40 /* EST */,
+                buildSeconds = 1800 /* EST */, income = 4000, incomeSeconds = 28800, unlockLevel = 9 /* EST */, color = C("#3a6ab0"), height = 0.9f });
+            Add(new BuildingDef { id = "launch_pad", name = "The Launch Pad", desc = "Huge revenue. Huge health. Blast off!",
+                category = BuildingCategory.Commercial, sizeX = 2, sizeZ = 2, costCoins = 16000 /* EST */, costBucks = 55 /* EST */, maxHp = 1000, popDelta = -60 /* EST */,
+                buildSeconds = 3600 /* EST */, income = 6000, incomeSeconds = 28800, unlockLevel = 15 /* EST */, color = C("#c9c9c9"), height = 1.8f });
+            Add(new BuildingDef { id = "hotel", name = "The Hotel", desc = "Big revenue. Huge health. Good population generator. Enjoy your stay!",
+                category = BuildingCategory.Commercial, sizeX = 2, sizeZ = 2, costCoins = 10000 /* EST */, costBucks = 40 /* EST */, maxHp = 1080,
+                popDelta = 40 /* EST: the card says it generates population */, buildSeconds = 2400 /* EST */, income = 4000, incomeSeconds = 3600,
+                unlockLevel = 11 /* EST */, color = C("#a8584a"), height = 1.7f });
+            Add(new BuildingDef { id = "butchers", name = "The Butchers", desc = "Low population. Quick build time. Big taste!",
+                category = BuildingCategory.Commercial, sizeX = 2, sizeZ = 2, costCoins = 5000 /* EST */, costBucks = 20 /* EST */, maxHp = 320, popDelta = -10 /* EST */,
+                buildSeconds = 60 /* EST */, income = 2000, incomeSeconds = 14400, unlockLevel = 6 /* EST */, color = C("#c94a4a"), height = 0.9f });
+            Add(new BuildingDef { id = "pet_store", name = "The Pet Store", desc = "Big income. Long collection period. A tough cookie to crumble!",
+                category = BuildingCategory.Commercial, sizeX = 2, sizeZ = 2, costCoins = 7000 /* EST */, costBucks = 28 /* EST */, maxHp = 740, popDelta = -30 /* EST */,
+                buildSeconds = 1200 /* EST */, income = 3000, incomeSeconds = 28800, unlockLevel = 8 /* EST */, color = C("#5aa36a"), height = 0.9f });
+            Add(new BuildingDef { id = "cake_store", name = "The Cake Store", desc = "Narrow. Loads of money over time. Great for filling in those city gaps!",
+                category = BuildingCategory.Commercial, sizeX = 1, sizeZ = 2, costCoins = 3500 /* EST */, costBucks = 15 /* EST */, maxHp = 450, popDelta = -15 /* EST */,
+                buildSeconds = 600 /* EST */, income = 1100, incomeSeconds = 7200, unlockLevel = 5 /* EST */, color = C("#f2b8cf"), height = 0.9f });
+            Add(new BuildingDef { id = "candy_kiosk", name = "The Candy Kiosk", desc = "Small. Fast money. Collect often for the best results!",
+                category = BuildingCategory.Commercial, costCoins = 800 /* EST */, costBucks = 5 /* EST */, maxHp = 70, popDelta = -5 /* EST */,
+                buildSeconds = 30 /* EST */, income = 180, incomeSeconds = 600, unlockLevel = 3 /* EST */, color = C("#f28cb0"), height = 0.6f });
+            // Defenses
+            Add(new BuildingDef { id = "obliterator", name = "The Obliterator", desc = "Lethal damage. Nearly impossible to take down. Be afraid!",
+                category = BuildingCategory.Defense, costCoins = 8000 /* EST */, costBucks = 45 /* EST */, maxHp = 1100, popDelta = -40 /* EST */, buildSeconds = 3600 /* EST */,
+                damage = 500, reload = 7f, range = 5f /* EST */, shot = "shell", unlockLevel = 20 /* EST */, color = C("#3a3a3e"), height = 0.8f });
+            Add(new BuildingDef { id = "sniper_tower", name = "The Sniper Tower", desc = "Excellent range. UFO killer. Breathtaking views!",
+                category = BuildingCategory.Defense, costCoins = 4000 /* EST */, costBucks = 25 /* EST */, maxHp = 200, popDelta = -15 /* EST */, buildSeconds = 1200 /* EST */,
+                damage = 100, reload = 8f, range = 8f /* EST */, unlockLevel = 9 /* EST */, color = C("#5a4a3a"), height = 1.6f });
+            Add(new BuildingDef { id = "tesla_coil", name = "Tesla Coil", desc = "Zaps monsters with crackling bolts of lightning." /* EST: no readable tooltip */,
+                category = BuildingCategory.Defense, costCoins = 6000 /* EST */, costBucks = 35 /* EST */, maxHp = 500 /* EST */, popDelta = -30 /* EST */, buildSeconds = 2400 /* EST */,
+                damage = 40 /* EST */, reload = 2f /* EST */, range = 4f /* EST */, shot = "beam", unlockLevel = 15 /* EST */, color = C("#6a7a8a"), height = 1.4f });
+
             // ---------- Decoration ----------
             Add(new BuildingDef { id = "sandbag_wall", name = "Sandbag Wall", desc = "Good for holding up monsters.",
                 category = BuildingCategory.Decoration, costCoins = 450, costBucks = 2, maxHp = 500, wall = true,
@@ -316,6 +389,11 @@ namespace MonsterMindClone
             Add(new BuildingDef { id = "billboard", name = "Billboard", desc = "A collection reward. Advertise your monstrous city!",
                 category = BuildingCategory.Decoration, rewardOnly = true, maxHp = 80, buildSeconds = 0, xpOnBuild = 5,
                 color = C("#f2c230"), height = 1.2f });
+            Add(new BuildingDef { id = "flower_bed", name = "Flower Bed", desc = "A pretty ring of flowers.",
+                category = BuildingCategory.Decoration, costCoins = 800, costBucks = 9, maxHp = 40 /* EST */, buildSeconds = 0, xpOnBuild = 2,
+                unlockLevel = 3, color = C("#e26a8a"), height = 0.2f });
+            Add(new BuildingDef { id = "irridium_ape", name = "The Irridium Ape", desc = "A gleaming statue of a giant ape. A gift.",
+                category = BuildingCategory.Decoration, maxHp = 2000, buildSeconds = 0, rewardOnly = true, color = C("#b8c4cf"), height = 1.4f });
             Add(new BuildingDef { id = "pine_tree", name = "Pine Tree", desc = "A decorative tree.",
                 category = BuildingCategory.Decoration, costCoins = 1300, costBucks = 5, maxHp = 75, buildSeconds = 0, xpOnBuild = 3,
                 color = C("#2e6b3a"), height = 1.2f });
@@ -357,6 +435,20 @@ namespace MonsterMindClone
                 costCoins = 0, maxHp = 255, damage = 110, attackRate = 2f, speed = 1.8f, scale = 1.1f, color = C("#4a4f58") });
             Add(new MonsterDef { id = "pincertron", name = "Pincertron", desc = "Extremely tough, very strong and slow. Expensive.",
                 costCoins = 0, maxHp = 375, damage = 160, attackRate = 3f, speed = 0.6f, scale = 1.25f, color = C("#b5453a") });
+            // ----- added 2026-12-03 from the team's stats reference (EST = not in the original, tune in playtesting)
+            Add(new MonsterDef { id = "frostbite", name = "Frostbite", desc = "A walking snowman. Ranged frost breath slows down nearby defenses." /* tooltip only partly readable; slowing is our own rule */,
+                costCoins = 2800, unlockLevel = 6 /* EST */, maxHp = 250, damage = 75, attackRate = 3f, attackRange = 2.2f /* EST */,
+                speed = 0.7f /* EST */, scale = 1.0f, beam = true, color = C("#e8f1f6") });
+            Add(new MonsterDef { id = "mutant", name = "Mutant", desc = "Fast, weak attack, easy to kill. But cheap and really, really fast.",
+                costCoins = 3400, unlockLevel = 4 /* EST */, maxHp = 70, damage = 20, attackRate = 1f, speed = 1.4f /* EST */, scale = 0.9f, color = C("#c98aa8") });
+            Add(new MonsterDef { id = "red_ant", name = "Red Ant", desc = "A quick little biter with big jaws." /* EST: no tooltip in the original */,
+                costCoins = 800, unlockLevel = 3 /* EST */, maxHp = 40 /* EST */, damage = 15 /* EST */, attackRate = 1f /* EST */,
+                speed = 1.5f /* EST */, scale = 0.85f, color = C("#9b3324") });
+            // Pink winged creature: left OUT of the game on purpose - nobody knows what it is or what it does
+            // (no tooltip, never seen in combat). Uncomment once its identity and stats are decided.
+            // Add(new MonsterDef { id = "pink_wing", name = "Pink Wing" /* EST name: identity unknown */, desc = "A mysterious flying beast. Ignores walls." /* EST */,
+            // costCoins = 7000, unlockLevel = 20 /* EST */, maxHp = 200 /* EST */, damage = 100 /* EST */, attackRate = 2f /* EST */,
+            // speed = 1.1f /* EST */, scale = 1.05f, flying = true, color = C("#e27fb0") });
 
             BuildCollections();
 

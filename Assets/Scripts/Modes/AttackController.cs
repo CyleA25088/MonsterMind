@@ -143,8 +143,8 @@ namespace MonsterMindClone
         }
 
         /// <summary>
-        /// Works out which lane (row or column) a ground point outside the town refers to.
-        /// Returns false for points inside the town, in the corners, or too far away.
+        /// Works out which lane (row or column) a ground point refers to: just outside the town, or on the town's
+        /// outermost ring of cells. Returns false for points deeper inside, in the outside corners, or too far away.
         /// </summary>
         public static bool LaneFromPoint(Town t, Vector3 world, out Vector3 spawn, out Vector3 dir)
         {
@@ -153,6 +153,30 @@ namespace MonsterMindClone
             float s = t.size;
             bool inX = l.x >= 0 && l.x < s, inZ = l.z >= 0 && l.z < s;
             float laneX = Mathf.Floor(l.x) + 0.5f, laneZ = Mathf.Floor(l.z) + 0.5f;
+
+            // The first ring of cells INSIDE the town counts too: a click there means "come in from this edge".
+            // On a corner cell, the diagonal splits it in half: whichever edge the click is nearer to wins.
+            if (inX && inZ)
+            {
+                int cx = Mathf.FloorToInt(l.x), cz = Mathf.FloorToInt(l.z), last = t.size - 1;
+                float fx = l.x - cx, fz = l.z - cz;
+                // distance (within the cell) to the outside edge on each axis, or "far" if this cell isn't on that edge
+                float dX = cx == 0 ? fx : cx == last ? 1f - fx : 99f;
+                float dZ = cz == 0 ? fz : cz == last ? 1f - fz : 99f;
+                if (dX >= 99f && dZ >= 99f) return false;          // deeper inside: not a deploy spot
+                if (dX <= dZ)
+                {
+                    if (cx == 0) { dir = Vector3.right; spawn = new Vector3(-1f, 0, laneZ); }
+                    else { dir = Vector3.left; spawn = new Vector3(s + 1f, 0, laneZ); }
+                }
+                else
+                {
+                    if (cz == 0) { dir = Vector3.forward; spawn = new Vector3(laneX, 0, -1f); }
+                    else { dir = Vector3.back; spawn = new Vector3(laneX, 0, s + 1f); }
+                }
+                spawn += t.root.transform.position;
+                return true;
+            }
 
             if (inZ && l.x < 0 && l.x > -DeployDepth) { dir = Vector3.right; spawn = new Vector3(-1f, 0, laneZ); }
             else if (inZ && l.x >= s && l.x < s + DeployDepth) { dir = Vector3.left; spawn = new Vector3(s + 1f, 0, laneZ); }
@@ -218,6 +242,21 @@ namespace MonsterMindClone
 
             if (!InputShim.LeftDown || InputShim.PointerOverUI) return;
             if (showOnly) haveLane = false;
+            // Tutorial: clicking anywhere along the highlighted column counts (inside the town, either end, just
+            // outside it) - the monster is always released from the start of that lane.
+            int tutLane;
+            Vector3 hit;
+            if (Tutorial.TryLaneTarget(out tutLane) && gm.cam.ScreenToGround(InputShim.MousePosition, out hit))
+            {
+                Vector3 lp = hit - town.root.transform.position;
+                if (Mathf.FloorToInt(lp.x) == tutLane && lp.z > -DeployDepth && lp.z < town.size + DeployDepth)
+                {
+                    haveLane = true;
+                    showOnly = false;
+                    dir = Vector3.forward;
+                    spawn = town.root.transform.position + new Vector3(tutLane + 0.5f, 0, -1f);
+                }
+            }
             if (haveLane && !Tutorial.AllowDeploy(town, spawn, dir)) { Tutorial.Whoa(); return; }
             if (!haveLane && Tutorial.Restricting) { Tutorial.Whoa(); return; }
             if (!haveLane)
@@ -232,7 +271,7 @@ namespace MonsterMindClone
             }
             gm.state.AddMonster(selectedMonster, -1);
             Monster.SpawnGroup(Catalog.Monster(selectedMonster), spawn, dir, true);
-            if (!started) startedAt = Time.time;
+            if (!started) { startedAt = Time.time; if (def != null && def.snapshot != null && Online.I != null) Online.I.OnAttackStarted(); }
             started = true;
             if (gm.state.GetMonster(selectedMonster) <= 0)
             {

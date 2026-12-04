@@ -219,7 +219,7 @@ namespace MonsterMindClone
 
             if (tutOn && tut.inIntro) { DrawIntro(tut); return; }
             HandleSignTyping();
-            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.F1 && !gm.signEditing)
+            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.F1 && !gm.Typing)
             { devOpen = !devOpen; Event.current.Use(); }
 
             if (gm.mode != GameMode.Map) GUI.DrawTexture(new Rect(0, 0, W, H), vignette, ScaleMode.StretchToFill);
@@ -229,7 +229,7 @@ namespace MonsterMindClone
             {
                 case GameMode.Home:
                     DrawTopHud(false);
-                    if (!tutOn || tut.ShowTray) { DrawTray(); DrawSideButtons(); }
+                    if (!tutOn || tut.ShowTray) { if (friendsOpen && !tutOn) DrawFriendsBar(); else DrawTray(); DrawSideButtons(); }
                     else if (tut.ShowFriendsBar) DrawFriendsBar();
                     if (scrapAsk == null && !expandAsk) DrawSelection();
                     DrawGuide();
@@ -244,7 +244,7 @@ namespace MonsterMindClone
                 case GameMode.Attack:
                     DrawTopHud(true);
                     DrawObjectives();
-                    DrawAttackTray();
+                    if (friendsOpen && !tutOn && !gm.attack.finished) DrawFriendsBar(); else DrawAttackTray();
                     DrawSideButtons();
                     DrawTaunt();
                     if (tutOn) DrawGuide();
@@ -261,6 +261,8 @@ namespace MonsterMindClone
                 Block(devBtn);
                 if (Click(devBtn, "menu:devtoggle")) devOpen = !devOpen;
             }
+            if (onlineOpen) DrawOnlinePanel();
+            else if (Online.I != null) Online.I.typing = false;
             if (scrapAsk != null) DrawScrapConfirm();
             if (expandAsk) DrawExpandConfirm();
             if (devOpen) DrawDevMenu();
@@ -484,7 +486,18 @@ namespace MonsterMindClone
                 Fill(new Rect(mail.xMax - 8, mail.y - 4, 14, 14), Hex("E5452F"), 7);
                 Text(new Rect(mail.xMax - 8, mail.y - 5, 14, 14), "!", 11, Color.white, TextAnchor.MiddleCenter, true);
             }
-            if (Click(mail, "hud:mail")) gm.Toast(gm.raidActive ? "Incoming attack! Defend your town!" : "Next raid in " + Fmt(s.raidTimer));
+            int requests = Online.I != null && !Tutorial.Active ? Online.I.incoming.Count : 0;
+            if (requests > 0 && !gm.raidActive)
+            {
+                Fill(new Rect(mail.xMax - 8, mail.y - 4, 16, 16), Hex("3E8FD8"), 8);
+                Text(new Rect(mail.xMax - 8, mail.y - 5, 16, 16), requests.ToString(), 10, Color.white, TextAnchor.MiddleCenter, true);
+            }
+            if (Click(mail, "hud:mail"))
+            {
+                if (gm.raidActive) gm.Toast("Incoming attack! Defend your town!");
+                else if (requests > 0) onlineOpen = true;
+                else gm.Toast("Next raid in " + Fmt(s.raidTimer));
+            }
 
             var gear = new Rect(rx + 88, y, 28, 28);
             DrawIcon("gear", gear, Hex("27B08A"));
@@ -514,8 +527,8 @@ namespace MonsterMindClone
             var s1 = new Rect(r.x + 10, r.y + 12, 14, 104);
             var s2 = new Rect(r.x + 32, r.y + 12, 14, 104);
             float v;
-            if (VSlider(s1, master, teal, out v)) { PlayerPrefs.SetFloat("mm_master", v); AudioListener.volume = v; }
-            if (VSlider(s2, musicVol, teal, out v) && gm.music != null) gm.music.Volume = v;
+            if (VSlider(s1, master, teal, out v, "sound")) { PlayerPrefs.SetFloat("mm_master", v); AudioListener.volume = v; }
+            if (VSlider(s2, musicVol, teal, out v, "music") && gm.music != null) gm.music.Volume = v;
             if (Hover(s1)) Tip(new Rect(r.x - 110, s1.y + 40, 104, 24), "Sound " + Mathf.RoundToInt(master * 100) + "%");
             if (Hover(s2)) Tip(new Rect(r.x - 110, s2.y + 40, 104, 24), "Music " + Mathf.RoundToInt(musicVol * 100) + "%");
 
@@ -558,15 +571,22 @@ namespace MonsterMindClone
             if (Event.current.type == EventType.MouseDown && !r.Contains(Event.current.mousePosition)) gearOpen = false;
         }
 
-        bool VSlider(Rect r, float value, Color c, out float newValue)
+        string activeSlider;   // the slider you pressed on keeps the mouse until you let go
+
+        bool VSlider(Rect r, float value, Color c, out float newValue, string id)
         {
             newValue = value;
             Fill(new Rect(r.x - 2, r.y - 2, r.width + 4, r.height + 4), new Color(0.15f, 0.15f, 0.15f), 3);
             float h = r.height * Mathf.Clamp01(value);
             Fill(new Rect(r.x, r.yMax - h, r.width, h), c, 2);
             var e = Event.current;
-            if ((e.type == EventType.MouseDown || e.type == EventType.MouseDrag) && e.button == 0 &&
-                new Rect(r.x - 6, r.y - 6, r.width + 12, r.height + 12).Contains(e.mousePosition))
+            if (e.button != 0) return false;
+            // grab only when the press lands on THIS slider (a little padding above/below, none sideways so
+            // neighbouring sliders can't steal each other's clicks)
+            if (e.type == EventType.MouseDown && new Rect(r.x - 2, r.y - 6, r.width + 4, r.height + 12).Contains(e.mousePosition))
+                activeSlider = id;
+            if (e.type == EventType.MouseUp && activeSlider == id) { activeSlider = null; e.Use(); return false; }
+            if ((e.type == EventType.MouseDown || e.type == EventType.MouseDrag) && activeSlider == id)
             {
                 newValue = Mathf.Clamp01(1f - (e.mousePosition.y - r.y) / r.height);
                 e.Use();
@@ -1218,7 +1238,11 @@ namespace MonsterMindClone
                 if (gm.mode == GameMode.Attack) gm.EndAttack();
                 else gm.cam.Focus(gm.home);
             }
-            if (BigButton(new Rect(x, H - 86, 70, 62), Hex("F4BC1C"), "user-group", "FRIENDS", Ink, "btn:friends")) gm.Toast("Friends aren't in yet.");
+            if (BigButton(new Rect(x, H - 86, 70, 62), Hex("F4BC1C"), "user-group", "FRIENDS", Ink, "btn:friends"))
+            {
+                if (Tutorial.Active) gm.Toast("Finish the tutorial first!");
+                else { friendsOpen = !friendsOpen; if (gm.mode == GameMode.Home) gm.build.Cancel(); }
+            }
         }
 
         // ================================================================== guide (speech bubble + "?")
@@ -1288,9 +1312,11 @@ namespace MonsterMindClone
             if (!vis) return;
 
             bool special = b.def.category == BuildingCategory.Special;
+            bool hall = b.def.id == "town_hall";
             var buttons = new List<string>();
-            if (!special) buttons.Add("move");
+            if (!special || hall) buttons.Add("move");   // the Town Hall can move too, it just can't be sold
             buttons.Add("repair");
+            if (hall && b.town != null && b.town.isHome) buttons.Add("repairall");
             if (b.def.manual && !b.destroyed) buttons.Add("launch");
             if (!special) buttons.Add("demolish");
 
@@ -1321,6 +1347,18 @@ namespace MonsterMindClone
                             : !enabled ? "Nothing to repair"
                             : "Repair: " + (Tutorial.Active || b.RepairCost <= 0 ? "FREE" : "$" + b.RepairCost) + (b.RepairXp > 0 ? "  (+" + b.RepairXp + " XP)" : "");
                         break;
+                    case "repairall":
+                    {
+                        icon = "wrench";
+                        int cost = gm.RepairAllCost();
+                        bool any = false;
+                        foreach (var hb in gm.home.buildings) if (hb.IsDamaged && !hb.def.mobile) { any = true; break; }
+                        enabled = any && (!gm.UnderAttack || Tutorial.Active);
+                        label = !any ? "Nothing to repair"
+                            : !enabled ? "Can't repair during an attack"
+                            : "Repair ALL buildings, roads & defenses: " + (Tutorial.Active || cost <= 0 ? "FREE" : "$" + cost);
+                        break;
+                    }
                     case "launch":
                         icon = "crosshairs";
                         enabled = b.MissileReady;
@@ -1335,8 +1373,15 @@ namespace MonsterMindClone
                 {
                     if (id == "move") { gm.build.BeginMove(b); gm.selected = null; return; }
                     if (id == "repair" && enabled) gm.Repair(b);
+                    if (id == "repairall" && enabled) gm.RepairAll();
                     if (id == "launch" && enabled) gm.build.BeginTarget(b);
                     if (id == "demolish") { scrapAsk = b; return; }
+                }
+                if (id == "repairall")
+                {
+                    var tr = new Rect(r.x, r.yMax - 17, r.width, 14);
+                    Text(new Rect(tr.x + 1, tr.y + 1, tr.width, tr.height), "ALL", 11, new Color(0, 0, 0, 0.7f), TextAnchor.MiddleCenter, true);
+                    Text(tr, "ALL", 11, enabled ? Hex("F2C230") : new Color(1, 1, 1, 0.35f), TextAnchor.MiddleCenter, true);
                 }
                 if (Hover(r)) { tip = label; tipAt = r; }
             }
@@ -1808,6 +1853,7 @@ namespace MonsterMindClone
             Text(new Rect(r.x + 10, r.yMax - 22, 150, 18), a.def.name.ToUpper(), 11, new Color(0.4f, 0.4f, 0.35f), TextAnchor.MiddleLeft, true);
         }
 
+        int attackPage;
         void DrawAttackTray()
         {
             var a = gm.attack;
@@ -1824,12 +1870,19 @@ namespace MonsterMindClone
             Fill(tabR, TabMonster); Border(tabR, PanelEdge, new Vector4(Bd, Bd, Bd, 0), Vector4.zero);
             DrawIcon("dragon", new Rect(tabR.x + 23, tabR.y + 7, 18, 18), new Color(0, 0, 0, 0.7f));
 
+            // only monsters you actually have, five to a page with arrows like the shop
+            var owned = new List<MonsterDef>();
+            foreach (var m in Catalog.Monsters) if (gm.state.GetMonster(m.id) > 0) owned.Add(m);
+            int mPages = Mathf.Max(1, Mathf.CeilToInt(owned.Count / 5f));
+            attackPage = Mathf.Clamp(attackPage, 0, mPages - 1);
+            if (Arrow(new Vector2(ox + 26, py + 65), false, attackPage > 0)) attackPage--;
+            if (Arrow(new Vector2(ox + PanelW - 26, py + 65), true, attackPage < mPages - 1)) attackPage++;
+
             int k = 0;
-            foreach (var m in Catalog.Monsters)
+            for (int i = attackPage * 5; i < owned.Count && k < 5; i++)
             {
+                var m = owned[i];
                 int n = gm.state.GetMonster(m.id);
-                if (n <= 0) continue;   // only monsters you actually have
-                if (k >= 5) break;
                 var r = new Rect(ox + 52 + k * 113, py + 12, CardW, 106);
                 Color cc = k % 2 == 0 ? CardA : CardB;
                 Fill(r, cc);
@@ -2009,7 +2062,7 @@ namespace MonsterMindClone
                 else if (t.StartsWith("lane:") && town != null)
                 {
                     int col;
-                    if (int.TryParse(t.Substring(5), out col)) { world = town.root.transform.position + new Vector3(col + 0.5f, 0, -1f); ok = true; }
+                    if (int.TryParse(t.Substring(5), out col)) { world = town.root.transform.position + new Vector3(col + 0.5f, 0.1f, 0.5f); ok = true; }   // in the first cell of the lane
                 }
                 tip = Vector2.zero;
                 if (ok)
@@ -2036,24 +2089,278 @@ namespace MonsterMindClone
             Text(new Rect(tip.x - 14, arrow.y - 58, 28, 34), "!", 20, Color.white, TextAnchor.MiddleCenter, true);
         }
 
+        bool friendsOpen;   // the FRIENDS button swaps the build tray for the friends notebook
+
+        /// <summary>The friends notebook, like the original: a little spiral-bound pad in the bottom-left corner,
+        /// stacked pages, grey page arrows, Doomsday's card (black, angry eyes, a yellow "?" badge) and an
+        /// ADD FRIEND card with a grey fedora silhouette. Used by the tutorial and by the FRIENDS button.</summary>
+        // your friends, left to right: Doomsday, then everyone you've added online; the notebook grows to fit
+        // them, then pages
+        int friendsPage;
+        List<FriendInfo> OnlineFriends { get { return Online.I != null && Online.I.status == Online.Status.SignedIn && !Tutorial.Active ? Online.I.friends : new List<FriendInfo>(); } }
+
         void DrawFriendsBar()
         {
-            // the notebook strip of friends shown before the build tray appears
-            var r = new Rect((W - 210) / 2, H - 76, 210, 72);
-            Fill(new Rect(r.x + 4, r.y + 4, r.width, r.height), new Color(0, 0, 0, 0.3f), 4);
-            Box(r, Hex("F3F0E6"), Hex("CFC9B6"), 2, 4);
-            for (int i = 0; i < 4; i++) Fill(new Rect(r.x - 6, r.y + 10 + i * 15, 12, 5), Hex("8B8B8B"), 2);
-            Block(r);
-            var doom = new Rect(r.x + 26, r.y + 8, 66, 58);
-            Box(doom, Ink, Hex("444444"), 2, 4);
-            DrawIcon("skull", new Rect(doom.x + 18, doom.y + 6, 30, 30), Color.white);
-            Text(new Rect(doom.x, doom.y + 38, doom.width, 16), "DOOMSDAY", 10, Color.white, TextAnchor.MiddleCenter, true);
-            if (Click(doom, "friend:doomsday")) Tutorial.Notify("friend:doomsday");
-            var add = new Rect(r.x + 112, r.y + 8, 66, 58);
-            Box(add, Hex("E6E1D2"), Hex("BDB6A0"), 2, 4);
-            DrawIcon("user-plus", new Rect(add.x + 18, add.y + 6, 30, 30), Hex("8A846F"));
-            Text(new Rect(add.x, add.y + 38, add.width, 16), "ADD FRIEND", 10, Ink, TextAnchor.MiddleCenter, true);
-            if (Click(add, "friend:add")) gm.Toast("Friends aren't in yet.");
+            const float CardW = 64f, Step = 84f;
+            float left = (W - PanelW) * 0.5f;                       // lines up with the shop tray's left edge
+            var online = OnlineFriends;
+            int slots = 1 + online.Count + 1;                        // Doomsday + online friends + the ADD FRIEND card
+            int perPage = Mathf.Max(1, Mathf.FloorToInt((PanelW - 94f) / Step));
+            int pages = Mathf.Max(1, Mathf.CeilToInt(slots / (float)perPage));
+            friendsPage = Mathf.Clamp(friendsPage, 0, pages - 1);
+            int shown = Mathf.Min(perPage, slots - friendsPage * perPage);
+            int widthSlots = Mathf.Min(perPage, slots);              // keep the page the same size when flipping
+            var r = new Rect(left, H - 118, widthSlots * Step + 94f, 110);
+
+            Block(new Rect(r.x - 14, r.y - 6, r.width + 26, r.height + 12));
+            // stacked pages behind, then the top sheet
+            Fill(new Rect(r.x + 6, r.y + 6, r.width, r.height), new Color(0, 0, 0, 0.28f), 3);
+            Box(new Rect(r.x + 8, r.y + 5, r.width, r.height), Hex("E9E4D4"), Hex("C9C2AE"), 1, 3);
+            Box(new Rect(r.x + 4, r.y + 2, r.width, r.height), Hex("F0EBDD"), Hex("CFC8B4"), 1, 3);
+            Box(r, Hex("F7F4EA"), Hex("D2CBB7"), 2, 3);
+            for (int i = 0; i < 5; i++) Fill(new Rect(r.x + 18, r.y + 20 + i * 19, r.width - 30, 1), new Color(0.55f, 0.62f, 0.75f, 0.18f));
+            // spiral rings on the left edge
+            for (int i = 0; i < 4; i++)
+            {
+                var ring = new Rect(r.x - 12, r.y + 12 + i * 24, 26, 8);
+                Fill(new Rect(ring.x + 1, ring.y + 2, ring.width, ring.height), new Color(0, 0, 0, 0.3f), 4);
+                Box(ring, Hex("A9ADB0"), Hex("6E7377"), 1, 4);
+                Fill(new Rect(ring.x + 3, ring.y + 1, ring.width - 8, 2), new Color(1, 1, 1, 0.45f), 1);
+            }
+
+            // page arrows: live only when there's more than one page of friends
+            Color on = new Color(0, 0, 0, 0.55f), off = new Color(0.75f, 0.75f, 0.73f);
+            var la = new Rect(r.x + 24, r.y + 40, 24, 24);
+            var ra = new Rect(r.x + 60 + widthSlots * Step - 20 + 10, r.y + 40, 24, 24);
+            DrawIcon("circle-left", la, friendsPage > 0 ? on : off);
+            DrawIcon("circle-right", ra, friendsPage < pages - 1 ? on : off);
+            if (friendsPage > 0 && Click(new Rect(la.x - 6, la.y - 16, 36, 56), "friends:prev")) friendsPage--;
+            if (friendsPage < pages - 1 && Click(new Rect(ra.x - 6, ra.y - 16, 36, 56), "friends:next")) friendsPage++;
+
+            for (int k = 0; k < shown; k++)
+            {
+                int idx = friendsPage * perPage + k;
+                var card = new Rect(r.x + 60 + k * Step, r.y + 14, CardW, 66);
+                if (idx == 0) FriendCard(card, "doomsday");
+                else if (idx - 1 < online.Count) OnlineFriendCard(card, online[idx - 1], idx);
+                else AddFriendCard(card);
+            }
+        }
+
+        void FriendCard(Rect doom, string id)
+        {
+            // only Doomsday exists so far
+            bool hd = Hover(doom);
+            Fill(new Rect(doom.x + 2, doom.y + 3, doom.width, doom.height), new Color(0, 0, 0, 0.3f), 2);
+            Fill(doom, hd ? Hex("1E1E1E") : Hex("0C0C0C"), 2);
+            DoomEyes(new Rect(doom.x + 6, doom.y + 10, doom.width - 12, 30));
+            Text(new Rect(doom.x, doom.y + 44, doom.width, 18), "DOOMSDAY", 11, Color.white, TextAnchor.MiddleCenter, true);
+            var q = new Rect(doom.xMax - 14, doom.y - 9, 22, 22);
+            Fill(new Rect(q.x + 1, q.y + 2, q.width, q.height), new Color(0, 0, 0, 0.3f), 11);
+            Box(q, Hex("F2C230"), Hex("9C7A12"), 2, 11);
+            Text(q, "?", 13, Ink, TextAnchor.MiddleCenter, true);
+            if (Click(doom, "friend:" + id))
+            {
+                if (Tutorial.Active) Tutorial.Notify("friend:" + id);
+                else
+                {
+                    friendsOpen = false;
+                    var town = Catalog.Towns.Find(t => t.id == "littleville");
+                    if (town != null)
+                    {
+                        if (gm.mode == GameMode.Attack) gm.EndAttack();   // hopping between friends ends the current attack
+                        gm.StartAttack(town);
+                    }
+                }
+            }
+            if (hd && !Tutorial.Active) Tip(new Rect(doom.x - 10, doom.y - 34, 120, 24), "Attack Doomsday's town");
+        }
+
+        void AddFriendCard(Rect add)
+        {
+            // grey card with a fedora-and-coat silhouette
+            Fill(add, Hex("D9D6CC"), 2);
+            Color sil = Hex("8E8B82");
+            Fill(new Rect(add.x + 14, add.y + 30, 36, 22), sil, new Vector4(12, 12, 0, 0));    // shoulders
+            Fill(new Rect(add.x + 24, add.y + 14, 16, 18), sil, 7);                          // head
+            Fill(new Rect(add.x + 15, add.y + 15, 34, 4), sil, 2);                           // hat brim
+            Fill(new Rect(add.x + 22, add.y + 6, 20, 11), sil, new Vector4(4, 4, 0, 0));     // hat crown
+            Fill(new Rect(add.x + 22, add.y + 13, 20, 2), Hex("6F6C65"));                    // hat band
+            Text(new Rect(add.x - 6, add.yMax + 1, add.width + 12, 16), "ADD FRIEND", 10, Ink, TextAnchor.MiddleCenter, true);
+            int req = Online.I != null ? Online.I.incoming.Count : 0;
+            if (req > 0 && !Tutorial.Active)
+            {
+                var b = new Rect(add.xMax - 14, add.y - 9, 22, 22);
+                Box(b, Hex("E5452F"), Color.white, 2, 11);
+                Text(b, req.ToString(), 12, Color.white, TextAnchor.MiddleCenter, true);
+            }
+            if (Click(add, "friend:add"))
+            {
+                if (Tutorial.Active) gm.Toast("Finish the tutorial first!");
+                else { onlineOpen = true; if (Online.I != null) { Online.I.message = null; Online.I.UploadNow(); } }
+            }
+        }
+
+        /// <summary>A friend from your online friends list: a coloured card with their initial and name.
+        /// Clicking it downloads their latest town and attacks it.</summary>
+        void OnlineFriendCard(Rect r, FriendInfo f, int k)
+        {
+            string[] cols = { "3E8FD8", "D9452F", "3FA34D", "8E5BC9", "E28A1F", "2BA79A" };
+            int h = 0; foreach (char ch in f.id ?? "") h = h * 31 + ch;
+            Color c = Hex(cols[Mathf.Abs(h) % cols.Length]);
+            bool hov = Hover(r);
+            Fill(new Rect(r.x + 2, r.y + 3, r.width, r.height), new Color(0, 0, 0, 0.3f), 2);
+            Fill(r, hov ? Color.Lerp(c, Color.white, 0.15f) : c, 2);
+            string sh = f.Short;
+            Text(new Rect(r.x, r.y + 4, r.width, 38), sh.Length > 0 ? sh.Substring(0, 1).ToUpper() : "?", 30, Color.white, TextAnchor.MiddleCenter, true, 1f);
+            Text(new Rect(r.x - 4, r.y + 44, r.width + 8, 18), sh.Length > 9 ? sh.Substring(0, 9).ToUpper() : sh.ToUpper(), 10, Color.white, TextAnchor.MiddleCenter, true, 0.8f);
+            if (Click(r, "friend:online:" + k)) { if (Online.I != null) { friendsOpen = false; Online.I.AttackFriend(f); } }
+            if (hov) Tip(new Rect(r.x - 10, r.y - 34, 150, 24), "Attack " + sh + "'s town");
+        }
+
+        // ================================================================== online (accounts + friend requests)
+        bool onlineOpen;
+        string loginUser = "", loginPass = "", addName = "";
+        GUIStyle fieldStyle;
+
+        GUIStyle FieldStyle()
+        {
+            if (fieldStyle == null)
+            {
+                fieldStyle = new GUIStyle(GUI.skin.textField) { fontSize = 15, alignment = TextAnchor.MiddleLeft };
+                fieldStyle.padding = new RectOffset(8, 8, 4, 4);
+                fieldStyle.normal.textColor = fieldStyle.focused.textColor = fieldStyle.hover.textColor = Color.white;
+            }
+            return fieldStyle;
+        }
+
+        string Field(Rect r, string name, string value, bool password, string placeholder)
+        {
+            GUI.SetNextControlName("mm_" + name);
+            string v = password ? GUI.PasswordField(r, value, '*', 40, FieldStyle()) : GUI.TextField(r, value, 40, FieldStyle());
+            if (string.IsNullOrEmpty(v) && GUI.GetNameOfFocusedControl() != "mm_" + name)
+                Text(new Rect(r.x + 9, r.y, r.width - 10, r.height), placeholder, 13, new Color(1, 1, 1, 0.4f));
+            return v;
+        }
+
+        bool EnterPressed(string control)
+        {
+            var e = Event.current;
+            return e.type == EventType.KeyDown && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter)
+                && GUI.GetNameOfFocusedControl() == "mm_" + control;
+        }
+
+        /// <summary>The friends window: log in / create an account, your own friend name to share, add a friend by
+        /// name, and incoming / sent requests.</summary>
+        void DrawOnlinePanel()
+        {
+            var on = Online.I;
+            if (on == null) { onlineOpen = false; return; }
+            Fill(new Rect(0, 0, W, H), new Color(0, 0, 0, 0.35f));
+            Block(new Rect(0, 0, W, H));
+            var r = new Rect(W / 2 - 190, H / 2 - 200, 380, 400);
+            Fill(new Rect(r.x + 5, r.y + 6, r.width, r.height), new Color(0, 0, 0, 0.45f), 4);
+            Box(r, Hex("F1E9D2"), Hex("6B5D44"), 3, 4);
+            Fill(new Rect(r.x + 3, r.y + 3, r.width - 6, 38), Hex("E4D9BC"), 2);
+            Text(new Rect(r.x, r.y + 4, r.width, 36), "FRIENDS", 20, Hex("3A3326"), TextAnchor.MiddleCenter, true);
+            var x = new Rect(r.xMax - 22, r.y - 6, 24, 24);
+            Box(x, Hover(x) ? Hex("E0524A") : Hex("C93A33"), Color.white, 2, 12);
+            DrawIcon("xmark", new Rect(x.x + 6, x.y + 6, 12, 12), Color.white);
+            if (Click(x, "online:close") || (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Escape))
+            { onlineOpen = false; GUI.FocusControl(null); on.typing = false; return; }
+
+            Color ink = Hex("3A3326");
+            float y = r.y + 54;
+            switch (on.status)
+            {
+                case Online.Status.Starting:
+                case Online.Status.Busy:
+                    Text(new Rect(r.x, y + 90, r.width, 30), "CONNECTING...", 18, ink, TextAnchor.MiddleCenter, true);
+                    break;
+
+                case Online.Status.Unavailable:
+                    Text(new Rect(r.x + 20, y + 60, r.width - 40, 80), "ONLINE ISN'T AVAILABLE RIGHT NOW.\nCHECK YOUR CONNECTION AND RESTART THE GAME.", 13, ink, TextAnchor.MiddleCenter, true, 0f, true);
+                    break;
+
+                case Online.Status.LoggedOut:
+                {
+                    Text(new Rect(r.x + 20, y, r.width - 40, 40), "LOG IN TO ADD FRIENDS AND ATTACK THEIR TOWNS. YOUR TOWN IS SHARED WITH YOUR FRIENDS.", 12, ink, TextAnchor.UpperCenter, true, 0f, true);
+                    y += 50;
+                    Text(new Rect(r.x + 30, y, 200, 18), "USERNAME", 11, ink, TextAnchor.MiddleLeft, true);
+                    loginUser = Field(new Rect(r.x + 30, y + 20, r.width - 60, 32), "user", loginUser, false, "3-20 letters or numbers");
+                    y += 62;
+                    Text(new Rect(r.x + 30, y, 200, 18), "PASSWORD", 11, ink, TextAnchor.MiddleLeft, true);
+                    loginPass = Field(new Rect(r.x + 30, y + 20, r.width - 60, 32), "pass", loginPass, true, "8+ chars: Aa, 1 and a symbol");
+                    y += 66;
+                    bool go = EnterPressed("pass") || EnterPressed("user");
+                    if (SmallButton(new Rect(r.x + 30, y, 150, 36), "LOG IN", Hex("3E8FD8"), "online:login") || go) { GUI.FocusControl(null); on.LogIn(loginUser, loginPass, false); }
+                    if (SmallButton(new Rect(r.xMax - 180, y, 150, 36), "CREATE ACCOUNT", Hex("3FA34D"), "online:signup")) { GUI.FocusControl(null); on.LogIn(loginUser, loginPass, true); }
+                    break;
+                }
+
+                case Online.Status.SignedIn:
+                {
+                    Text(new Rect(r.x + 20, y, r.width - 40, 18), "YOUR FRIEND NAME (SHARE THIS):", 11, ink, TextAnchor.MiddleLeft, true);
+                    var nameBox = new Rect(r.x + 20, y + 20, r.width - 120, 30);
+                    Box(nameBox, Color.white, Hex("C9C2AE"), 1, 3);
+                    Text(new Rect(nameBox.x + 8, nameBox.y, nameBox.width - 10, nameBox.height), on.friendName ?? "...", 15, ink, TextAnchor.MiddleLeft, true);
+                    if (SmallButton(new Rect(nameBox.xMax + 8, nameBox.y, 72, 30), "COPY", Hex("8A846F"), "online:copy"))
+                    { GUIUtility.systemCopyBuffer = on.friendName ?? ""; on.message = "Copied!"; on.messageIsError = false; }
+                    y += 62;
+
+                    Text(new Rect(r.x + 20, y, r.width - 40, 18), "ADD A FRIEND:", 11, ink, TextAnchor.MiddleLeft, true);
+                    addName = Field(new Rect(r.x + 20, y + 20, r.width - 120, 30), "add", addName, false, "Name#1234");
+                    if (SmallButton(new Rect(r.xMax - 92, y + 20, 72, 30), "SEND", Hex("3FA34D"), "online:send") || EnterPressed("add"))
+                    { on.SendRequest(addName); addName = ""; }
+                    y += 62;
+
+                    // requests: incoming first (accept / decline), then the ones you've sent
+                    Text(new Rect(r.x + 20, y, r.width - 40, 18), "FRIEND REQUESTS", 11, ink, TextAnchor.MiddleLeft, true);
+                    y += 20;
+                    int rows = 0;
+                    foreach (var f in on.incoming.ToArray())
+                    {
+                        if (rows >= 3) break;
+                        Text(new Rect(r.x + 24, y, 170, 26), f.name, 13, ink, TextAnchor.MiddleLeft, true);
+                        if (SmallButton(new Rect(r.xMax - 174, y, 76, 26), "ACCEPT", Hex("3FA34D"), "online:acc:" + f.id)) on.Accept(f);
+                        if (SmallButton(new Rect(r.xMax - 92, y, 72, 26), "NO", Hex("D9452F"), "online:dec:" + f.id)) on.Decline(f);
+                        y += 30; rows++;
+                    }
+                    foreach (var f in on.outgoing.ToArray())
+                    {
+                        if (rows >= 3) break;
+                        Text(new Rect(r.x + 24, y, 200, 26), f.name + "  (SENT)", 12, new Color(ink.r, ink.g, ink.b, 0.6f), TextAnchor.MiddleLeft, true);
+                        if (SmallButton(new Rect(r.xMax - 92, y, 72, 26), "CANCEL", Hex("8A846F"), "online:can:" + f.id)) on.Cancel(f);
+                        y += 30; rows++;
+                    }
+                    if (rows == 0) Text(new Rect(r.x + 24, y, r.width - 40, 26), "NONE RIGHT NOW", 12, new Color(ink.r, ink.g, ink.b, 0.5f), TextAnchor.MiddleLeft, true);
+
+                    if (SmallButton(new Rect(r.x + 20, r.yMax - 44, 90, 28), "LOG OUT", Hex("8A846F"), "online:logout")) on.LogOut();
+                    Text(new Rect(r.x + 20, r.yMax - 98, r.width - 40, 18), on.uploadStatus, 10, on.uploadStatus.StartsWith("TOWN UPLOAD FAILED") ? Hex("C0392B") : new Color(ink.r, ink.g, ink.b, 0.6f), TextAnchor.MiddleCenter, true);
+                    Text(new Rect(r.x + 120, r.yMax - 46, r.width - 140, 32), on.friends.Count + (on.friends.Count == 1 ? " FRIEND" : " FRIENDS") + " - CLICK ONE IN THE NOTEBOOK TO ATTACK", 10, new Color(ink.r, ink.g, ink.b, 0.7f), TextAnchor.MiddleRight, true, 0f, true);
+                    break;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(on.message))
+                Text(new Rect(r.x + 16, r.yMax - (on.status == Online.Status.SignedIn ? 76 : 50), r.width - 32, 30), on.message.ToUpper(), 11,
+                    on.messageIsError ? Hex("C0392B") : Hex("2E7D32"), TextAnchor.MiddleCenter, true, 0f, true);
+
+            on.typing = GUI.GetNameOfFocusedControl().StartsWith("mm_");
+        }
+
+        /// <summary>Doomsday's angry white eyes: two slanted white shapes with black pupils.</summary>
+        void DoomEyes(Rect r)
+        {
+            var old = GUI.matrix;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var eye = new Rect(r.center.x + (side < 0 ? -r.width * 0.46f : r.width * 0.04f), r.y + 6, r.width * 0.42f, r.height * 0.55f);
+                GUIUtility.RotateAroundPivot(side * 18f, eye.center * scale);
+                Fill(eye, Color.white, new Vector4(side < 0 ? 2 : 10, side < 0 ? 10 : 2, 9, 9));
+                Fill(new Rect(eye.center.x - 3 - side * 3, eye.center.y - 2, 7, 7), Ink, 3);
+                GUI.matrix = old;
+            }
         }
 
         void DrawMissionIcon()

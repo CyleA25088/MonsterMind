@@ -32,7 +32,117 @@ namespace MonsterMindClone
             ground.transform.SetAsFirstSibling();
             areaMin = 0; areaMax = size - 1;
             if (isHome) BuildAreaGround();
+            PlantScenery();
             SetSign(isHome ? "Blowout" : name, false);
+        }
+
+        // ---------- scenery ----------
+        /// <summary>
+        /// Random pine and oak trees on the land around the town (outside the grid, so they never get in the way of
+        /// building or buying land). Just decoration: nobody can click, build on or attack them. Same layout every
+        /// time for the same town. The strip where the town sign stands is kept clear.
+        /// </summary>
+        void PlantScenery()
+        {
+            var holder = new GameObject("Scenery").transform;
+            holder.SetParent(root.transform, false);
+            int seed = size;
+            foreach (char ch in name ?? "") seed = seed * 31 + ch;   // stable across runs/platforms (string.GetHashCode isn't)
+            var rnd = new System.Random(seed);
+            var pine = Catalog.Building("pine_tree");
+            var oak = Catalog.Building("oak_tree");
+            if (pine == null || oak == null) return;
+
+            // The forest runs well past what the camera can see even fully zoomed out, getting thicker (and the trees
+            // a bit bigger) the further you go from town. Thousands of trees would be thousands of objects, so each
+            // tree type is built once and every copy is merged into a handful of big meshes (one per material).
+            const int Near = 14, Far = 46;                 // per-cell trees out to Near, then a coarser 2-cell grid
+            var parts = new Dictionary<BuildingDef, List<TreePart>>();
+            bool canMerge = TreeParts(pine, parts) & TreeParts(oak, parts);
+            var batches = new Dictionary<Material, List<CombineInstance>>();
+            var counts = new Dictionary<Material, int>();
+
+            for (int z = -Far; z < size + Far; z++)
+                for (int x = -Far; x < size + Far; x++)
+                {
+                    if (x >= -1 && x <= size && z >= -1 && z <= size) continue;          // keep a 1-cell gap round the grid
+                    if (z >= size && z <= size + 6 && Mathf.Abs(x + 0.5f - size * 0.5f) < 11f) continue;   // the town sign
+                    int gap = Mathf.Max(Mathf.Max(-x, x - size + 1), Mathf.Max(-z, z - size + 1));
+                    bool far = gap > Near;
+                    if (far && (((x & 1) != 0) || ((z & 1) != 0))) continue;          // out there, one tree per 2x2
+                    double keep = far ? 0.93 : Mathf.Min(0.92f, 0.3f + gap * 0.045f);   // thicker towards the outside
+                    if (rnd.NextDouble() > keep) continue;
+
+                    float jitter = far ? 1.3f : 0.5f;
+                    float cell = far ? 1f : 0.5f;
+                    var pos = new Vector3(x + cell + (float)(rnd.NextDouble() - 0.5) * jitter, 0, z + cell + (float)(rnd.NextDouble() - 0.5) * jitter);
+                    var rot = Quaternion.Euler(0, (float)rnd.NextDouble() * 360f, 0);
+                    float sc = far ? 1.25f + (float)rnd.NextDouble() * 0.6f : 0.8f + (float)rnd.NextDouble() * 0.5f;
+                    var kind = rnd.NextDouble() < (gap < 6 ? 0.4 : 0.15) ? oak : pine;   // mostly pines in the deep woods
+
+                    if (!canMerge)
+                    {
+                        if (gap > 12) continue;   // can't merge (art meshes not readable): keep the old, smaller ring
+                        var tree = new GameObject("Tree").transform;
+                        tree.SetParent(holder, false);
+                        tree.localPosition = pos; tree.localRotation = rot; tree.localScale = Vector3.one * sc;
+                        Placeholder.BuildingModel(kind, tree, 0);
+                        continue;
+                    }
+                    var m = Matrix4x4.TRS(pos, rot, Vector3.one * sc);
+                    foreach (var part in parts[kind])
+                    {
+                        List<CombineInstance> list;
+                        if (!batches.TryGetValue(part.mat, out list)) { list = new List<CombineInstance>(); batches[part.mat] = list; counts[part.mat] = 0; }
+                        if (counts[part.mat] + part.mesh.vertexCount > 60000) { FlushTrees(holder, part.mat, list); counts[part.mat] = 0; }
+                        list.Add(new CombineInstance { mesh = part.mesh, subMeshIndex = part.sub, transform = m * part.local });
+                        counts[part.mat] += part.mesh.vertexCount;
+                    }
+                }
+            foreach (var kv in batches) FlushTrees(holder, kv.Key, kv.Value);
+        }
+
+        struct TreePart { public Mesh mesh; public int sub; public Material mat; public Matrix4x4 local; }
+
+        /// <summary>Builds one tree of this kind, notes every mesh piece (with its material and offset), then throws it away.
+        /// False if a piece can't be merged (an imported art mesh without Read/Write).</summary>
+        static bool TreeParts(BuildingDef d, Dictionary<BuildingDef, List<TreePart>> into)
+        {
+            var proto = new GameObject("TreeProto");
+            Placeholder.BuildingModel(d, proto.transform, 0);
+            var list = new List<TreePart>();
+            bool ok = true;
+            foreach (var mf in proto.GetComponentsInChildren<MeshFilter>(true))
+            {
+                var mr = mf.GetComponent<MeshRenderer>();
+                var mesh = mf.sharedMesh;
+                if (mr == null || mesh == null) continue;
+                if (!mesh.isReadable) { ok = false; break; }
+                var local = proto.transform.worldToLocalMatrix * mf.transform.localToWorldMatrix;
+                var mats = mr.sharedMaterials;
+                for (int s = 0; s < mesh.subMeshCount && s < mats.Length; s++)
+                    if (mats[s] != null) list.Add(new TreePart { mesh = mesh, sub = s, mat = mats[s], local = local });
+            }
+            if (proto.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length > 0) ok = false;
+            Object.Destroy(proto);
+            into[d] = list;
+            return ok && list.Count > 0;
+        }
+
+        static void FlushTrees(Transform holder, Material mat, List<CombineInstance> list)
+        {
+            if (list.Count == 0) return;
+            var mesh = new Mesh { name = "Forest", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            mesh.CombineMeshes(list.ToArray(), true, true);
+            mesh.RecalculateBounds();
+            var go = new GameObject("Forest");
+            go.transform.SetParent(holder, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = mat;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;   // a whole forest of shadows isn't worth the cost
+            go.isStatic = true;
+            list.Clear();
         }
 
         // ---------- buildable land (home only) ----------
@@ -339,12 +449,15 @@ namespace MonsterMindClone
             var list = new List<SavedBuilding>();
             foreach (var b in buildings)
                 list.Add(new SavedBuilding { defId = b.def.id, x = b.x, z = b.z, hp = b.hp, buildRemaining = b.buildRemaining,
-                    incomeTimer = b.incomeTimer, destroyed = b.destroyed });
+                    incomeTimer = b.incomeTimer, destroyed = b.destroyed, yaw = b.def.mobile ? b.TankYaw : 0f });
             return list;
         }
 
         public void Deserialize(List<SavedBuilding> list, float offlineSeconds)
         {
+            // how long each building has been earning while the game was closed (a building that was still being
+            // built only starts earning once its construction would have finished)
+            var earning = new Dictionary<Building, float>();
             foreach (var s in list)
             {
                 var d = Catalog.Building(s.defId);
@@ -354,21 +467,28 @@ namespace MonsterMindClone
                 b.hp = s.hp;
                 b.buildRemaining = Mathf.Max(0, s.buildRemaining - offlineSeconds);
                 b.incomeTimer = s.incomeTimer;
+                earning[b] = Mathf.Max(0f, offlineSeconds - Mathf.Max(0f, s.buildRemaining));
+                if (b.def.mobile) b.TankYaw = s.yaw;
                 if (s.destroyed) b.SetDestroyed(true, false);
                 b.RefreshVisual();
             }
             RecomputeRoads();
             // Offline income only for buildings that were working.
+            // Shops kept filling up while you were away: the timer moves on by the time that passed, and anything that
+            // finished shows its money bubble ready to collect. Only for buildings that were working.
             foreach (var b in buildings)
-                if (b.def.incomeSeconds > 0 && b.IsFunctional)
-                    b.incomeTimer = Mathf.Min(b.def.incomeSeconds, b.incomeTimer + offlineSeconds);
+            {
+                float e;
+                if (b.def.incomeSeconds > 0 && b.IsFunctional && earning.TryGetValue(b, out e))
+                    b.incomeTimer = Mathf.Min(b.def.incomeSeconds, b.incomeTimer + e);
+            }
         }
 
         // ---------- Generators ----------
         /// <summary>
         /// Blowout, the starting town (layout exported from the game by the creator, 2026-12-02).
-        /// Hall 2x3 at (13,13). The intro wrecks the news stand and diner; the tutorial uses
-        /// (14,17) road gap (cuts off the hot dog stand), (15,14) gun nest, (15,11) bungalow, (19,14) bomb.
+        /// Hall 2x3 at (13,13) before the StarterOX/OZ shift. The intro wrecks the news stand and diner; the tutorial's
+        /// cells (road gap, gun nest, bungalow, bomb) are in Tutorial.cs and get the same shift.
         /// </summary>
         public static Town CreateStarterHome()
         {
@@ -376,49 +496,277 @@ namespace MonsterMindClone
             var road = Catalog.Building("road");
 
             // ---------- Town Hall ----------
-            t.Place(Catalog.Building("town_hall"), 13, 13, true);
+            Put(t, Catalog.Building("town_hall"), 13, 13);
 
             // ---------- Roads ----------
-            for (int x = 11; x <= 14; x++) t.Place(road, x, 10, true);
-            for (int x = 11; x <= 14; x++) t.Place(road, x, 12, true);
-            for (int x = 11; x <= 14; x++) t.Place(road, x, 16, true);
-            for (int z = 13; z <= 15; z++) t.Place(road, 12, z, true);
-            for (int z = 17; z <= 18; z++) t.Place(road, 14, z, true);
-            t.Place(road, 11, 11, true);
-            t.Place(road, 14, 11, true);
+            for (int x = 11; x <= 14; x++) Put(t, road, x, 10);
+            for (int x = 11; x <= 14; x++) Put(t, road, x, 12);
+            for (int x = 11; x <= 14; x++) Put(t, road, x, 16);
+            for (int z = 13; z <= 15; z++) Put(t, road, 12, z);
+            for (int z = 17; z <= 18; z++) Put(t, road, 14, z);
+            Put(t, road, 11, 11);
+            Put(t, road, 14, 11);
 
             // ---------- Homes ----------
-            t.Place(Catalog.Building("budget_bungalow"), 12, 17, true);
-            t.Place(Catalog.Building("humble_home"), 11, 17, true);
+            Put(t, Catalog.Building("budget_bungalow"), 12, 17);
+            Put(t, Catalog.Building("humble_home"), 11, 17);
 
             // ---------- Shops ----------
-            t.Place(Catalog.Building("diner"), 12, 11, true);
-            t.Place(Catalog.Building("hot_dog"), 15, 18, true);
-            t.Place(Catalog.Building("news_stand"), 10, 16, true);
+            Put(t, Catalog.Building("diner"), 12, 11);
+            Put(t, Catalog.Building("hot_dog"), 15, 18);
+            Put(t, Catalog.Building("news_stand"), 10, 16);
 
             // ---------- Defenses ----------
-            t.Place(Catalog.Building("machine_gun_nest"), 10, 14, true);
+            Put(t, Catalog.Building("machine_gun_nest"), 10, 14);
 
             // ---------- Trees and decorations ----------
-            t.Place(Catalog.Building("cherry_tree"), 12, 9, true);
-            t.Place(Catalog.Building("oak_tree"), 10, 12, true);
-            t.Place(Catalog.Building("pine_tree"), 10, 18, true);
+            Put(t, Catalog.Building("cherry_tree"), 12, 9);
+            Put(t, Catalog.Building("oak_tree"), 10, 12);
+            Put(t, Catalog.Building("pine_tree"), 10, 18);
 
             t.RecomputeRoads();
             return t;
         }
 
+        /// <summary>How far the hand-made starter layout is shifted (the tutorial's cells use the same shift).</summary>
+        public const int StarterOX = 1, StarterOZ = 0;
+        static void Put(Town t, BuildingDef d, int x, int z) { t.Place(d, x + StarterOX, z + StarterOZ, true); }
+
+        /// <summary>
+        /// Littleville, Doomsday's town in the first tutorial attack (exported from the game by the creator, 2026-12-04).
+        /// The export was made on the 30-wide home grid (cells 8..22 x 7..21); L() slides it onto this 15x15 town.
+        /// </summary>
+        static Town CreateLittleville(EnemyTownDef def)
+        {
+            var t = new Town(def.name, 15, false);
+            var road = Catalog.Building("road");
+
+            // ---------- Town Hall (1) ----------
+            L(t, Catalog.Building("town_hall"), 18, 13);
+
+            // ---------- Roads (71) ----------
+            for (int x = 9; x <= 17; x++) L(t, road, x, 10);
+            for (int x = 13; x <= 16; x++) L(t, road, x, 12);
+            for (int x = 8; x <= 17; x++) L(t, road, x, 14);
+            for (int x = 9; x <= 16; x++) L(t, road, x, 16);
+            for (int x = 16; x <= 21; x++) L(t, road, x, 18);
+            for (int x = 9; x <= 13; x++) L(t, road, x, 19);
+            for (int x = 13; x <= 16; x++) L(t, road, x, 20);
+            for (int z = 11; z <= 13; z++) L(t, road, 9, z);
+            for (int z = 17; z <= 18; z++) L(t, road, 9, z);
+            for (int z = 8; z <= 9; z++) L(t, road, 10, z);
+            for (int z = 12; z <= 13; z++) L(t, road, 11, z);
+            for (int z = 8; z <= 9; z++) L(t, road, 17, z);
+            for (int z = 12; z <= 14; z++) L(t, road, 20, z);
+            for (int z = 19; z <= 20; z++) L(t, road, 21, z);
+            L(t, road, 18, 8);
+            L(t, road, 13, 11);
+            L(t, road, 16, 11);
+            L(t, road, 13, 13);
+            L(t, road, 21, 14);
+            L(t, road, 9, 15);
+            L(t, road, 13, 15);
+            L(t, road, 16, 17);
+            L(t, road, 16, 19);
+
+            // ---------- Homes (9) ----------
+            L(t, Catalog.Building("budget_bungalow"), 10, 17);
+
+            L(t, Catalog.Building("hive_tower"), 8, 20);
+
+            L(t, Catalog.Building("humble_home"), 10, 11);
+
+            L(t, Catalog.Building("picket_house"), 18, 9);
+            L(t, Catalog.Building("picket_house"), 12, 17);
+            L(t, Catalog.Building("picket_house"), 14, 17);
+
+            L(t, Catalog.Building("trailer"), 11, 11);
+            L(t, Catalog.Building("trailer"), 10, 13);
+
+            L(t, Catalog.Building("uptown_bungalow"), 19, 19);
+
+            // ---------- Shops (4) ----------
+            L(t, Catalog.Building("diner"), 14, 11);
+
+            L(t, Catalog.Building("gas_station"), 17, 19);
+
+            L(t, Catalog.Building("hot_dog"), 10, 7);
+
+            L(t, Catalog.Building("news_stand"), 11, 15);
+
+            // ---------- Defenses (13) ----------
+            L(t, Catalog.Building("flame_thrower"), 21, 12);
+            L(t, Catalog.Building("flame_thrower"), 21, 13);
+            L(t, Catalog.Building("flame_thrower"), 21, 15);
+            L(t, Catalog.Building("flame_thrower"), 14, 19);
+
+            L(t, Catalog.Building("machine_gun_nest"), 19, 8);
+            L(t, Catalog.Building("machine_gun_nest"), 8, 11);
+            L(t, Catalog.Building("machine_gun_nest"), 12, 11);
+            L(t, Catalog.Building("machine_gun_nest"), 17, 12);
+            L(t, Catalog.Building("machine_gun_nest"), 17, 13);
+            L(t, Catalog.Building("machine_gun_nest"), 15, 19);
+
+            L(t, Catalog.Building("tank"), 21, 14);
+            L(t, Catalog.Building("tank"), 21, 18);
+            L(t, Catalog.Building("tank"), 21, 20);
+
+            // ---------- Sandbag walls (48) ----------
+            L(t, Catalog.Building("sandbag_wall"), 16, 7);
+            L(t, Catalog.Building("sandbag_wall"), 17, 7);
+            L(t, Catalog.Building("sandbag_wall"), 18, 7);
+            L(t, Catalog.Building("sandbag_wall"), 19, 7);
+            L(t, Catalog.Building("sandbag_wall"), 20, 7);
+            L(t, Catalog.Building("sandbag_wall"), 8, 8);
+            L(t, Catalog.Building("sandbag_wall"), 11, 8);
+            L(t, Catalog.Building("sandbag_wall"), 12, 8);
+            L(t, Catalog.Building("sandbag_wall"), 13, 8);
+            L(t, Catalog.Building("sandbag_wall"), 14, 8);
+            L(t, Catalog.Building("sandbag_wall"), 15, 8);
+            L(t, Catalog.Building("sandbag_wall"), 16, 8);
+            L(t, Catalog.Building("sandbag_wall"), 20, 8);
+            L(t, Catalog.Building("sandbag_wall"), 20, 9);
+            L(t, Catalog.Building("sandbag_wall"), 8, 10);
+            L(t, Catalog.Building("sandbag_wall"), 20, 10);
+            L(t, Catalog.Building("sandbag_wall"), 22, 10);
+            L(t, Catalog.Building("sandbag_wall"), 17, 11);
+            L(t, Catalog.Building("sandbag_wall"), 18, 11);
+            L(t, Catalog.Building("sandbag_wall"), 19, 11);
+            L(t, Catalog.Building("sandbag_wall"), 20, 11);
+            L(t, Catalog.Building("sandbag_wall"), 22, 11);
+            L(t, Catalog.Building("sandbag_wall"), 22, 12);
+            L(t, Catalog.Building("sandbag_wall"), 22, 13);
+            L(t, Catalog.Building("sandbag_wall"), 22, 14);
+            L(t, Catalog.Building("sandbag_wall"), 22, 15);
+            L(t, Catalog.Building("sandbag_wall"), 22, 16);
+            L(t, Catalog.Building("sandbag_wall"), 17, 17);
+            L(t, Catalog.Building("sandbag_wall"), 18, 17);
+            L(t, Catalog.Building("sandbag_wall"), 19, 17);
+            L(t, Catalog.Building("sandbag_wall"), 20, 17);
+            L(t, Catalog.Building("sandbag_wall"), 21, 17);
+            L(t, Catalog.Building("sandbag_wall"), 22, 17);
+            L(t, Catalog.Building("sandbag_wall"), 8, 18);
+            L(t, Catalog.Building("sandbag_wall"), 22, 18);
+            L(t, Catalog.Building("sandbag_wall"), 8, 19);
+            L(t, Catalog.Building("sandbag_wall"), 22, 19);
+            L(t, Catalog.Building("sandbag_wall"), 22, 20);
+            L(t, Catalog.Building("sandbag_wall"), 12, 21);
+            L(t, Catalog.Building("sandbag_wall"), 14, 21);
+            L(t, Catalog.Building("sandbag_wall"), 15, 21);
+            L(t, Catalog.Building("sandbag_wall"), 16, 21);
+            L(t, Catalog.Building("sandbag_wall"), 17, 21);
+            L(t, Catalog.Building("sandbag_wall"), 18, 21);
+            L(t, Catalog.Building("sandbag_wall"), 19, 21);
+            L(t, Catalog.Building("sandbag_wall"), 20, 21);
+            L(t, Catalog.Building("sandbag_wall"), 21, 21);
+            L(t, Catalog.Building("sandbag_wall"), 22, 21);
+
+            // ---------- Trees and decorations (12) ----------
+            L(t, Catalog.Building("oak_tree"), 12, 9);
+            L(t, Catalog.Building("oak_tree"), 14, 9);
+            L(t, Catalog.Building("oak_tree"), 14, 13);
+            L(t, Catalog.Building("oak_tree"), 15, 13);
+            L(t, Catalog.Building("oak_tree"), 16, 13);
+            L(t, Catalog.Building("oak_tree"), 14, 15);
+            L(t, Catalog.Building("oak_tree"), 15, 15);
+            L(t, Catalog.Building("oak_tree"), 16, 15);
+
+            L(t, Catalog.Building("pine_tree"), 21, 11);
+            L(t, Catalog.Building("pine_tree"), 18, 12);
+            L(t, Catalog.Building("pine_tree"), 18, 16);
+            L(t, Catalog.Building("pine_tree"), 21, 16);
+
+            t.RecomputeRoads();
+            return t;
+        }
+        static void L(Town t, BuildingDef d, int x, int z) { t.Place(d, x - 8, z - 7, true); }
+
+        /// <summary>
+        /// Mudtown, the second tutorial town (exported from the game by the creator, 2026-12-04).
+        /// The export was made on the 30-wide home grid (cells 7..19 x 7..21); M() slides it onto this 15x15 town.
+        /// </summary>
+        static Town CreateMudtown(EnemyTownDef def)
+        {
+            var t = new Town(def.name, 15, false);
+            var road = Catalog.Building("road");
+
+            // ---------- Town Hall (1) ----------
+            M(t, Catalog.Building("town_hall"), 14, 13);
+
+            // ---------- Roads (42) ----------
+            for (int x = 13; x <= 16; x++) M(t, road, x, 12);
+            for (int x = 7; x <= 13; x++) M(t, road, x, 14);
+            for (int x = 12; x <= 18; x++) M(t, road, x, 16);
+            for (int x = 8; x <= 12; x++) M(t, road, x, 18);
+            for (int z = 15; z <= 17; z++) M(t, road, 8, z);
+            for (int z = 19; z <= 21; z++) M(t, road, 12, z);
+            for (int z = 10; z <= 11; z++) M(t, road, 15, z);
+            for (int z = 7; z <= 10; z++) M(t, road, 16, z);
+            for (int z = 13; z <= 15; z++) M(t, road, 16, z);
+            M(t, road, 13, 11);
+            M(t, road, 13, 13);
+            M(t, road, 13, 15);
+            M(t, road, 12, 17);
+
+            // ---------- Homes (8) ----------
+            M(t, Catalog.Building("budget_bungalow"), 10, 15);
+
+            M(t, Catalog.Building("humble_home"), 9, 15);
+
+            M(t, Catalog.Building("picket_house"), 9, 12);
+            M(t, Catalog.Building("picket_house"), 13, 17);
+
+            M(t, Catalog.Building("trailer"), 9, 17);
+            M(t, Catalog.Building("trailer"), 10, 17);
+
+            M(t, Catalog.Building("uptown_bungalow"), 12, 9);
+            M(t, Catalog.Building("uptown_bungalow"), 11, 12);
+
+            // ---------- Shops (5) ----------
+            M(t, Catalog.Building("barbers"), 17, 17);
+
+            M(t, Catalog.Building("diner"), 18, 15);
+
+            M(t, Catalog.Building("gas_station"), 15, 17);
+
+            M(t, Catalog.Building("hot_dog"), 16, 11);
+            M(t, Catalog.Building("hot_dog"), 19, 16);
+
+            // ---------- Trees and decorations (4) ----------
+            M(t, Catalog.Building("cherry_tree"), 12, 15);
+
+            M(t, Catalog.Building("oak_tree"), 14, 11);
+
+            M(t, Catalog.Building("pine_tree"), 17, 15);
+            M(t, Catalog.Building("pine_tree"), 11, 17);
+
+            t.RecomputeRoads();
+            return t;
+        }
+        static void M(Town t, BuildingDef d, int x, int z) { t.Place(d, x - 6, z - 7, true); }
+
+        /// <summary>An enemy town rebuilt exactly as you left it last time (see PlayerState.enemyTowns).</summary>
+        public static Town CreateEnemyFromSave(EnemyTownDef def, SavedTown saved)
+        {
+            var t = new Town(def.name, saved.size > 0 ? saved.size : 15, false);
+            t.Deserialize(saved.buildings, 0f);
+            return t;
+        }
+
         public static Town CreateEnemy(EnemyTownDef def)
         {
-            var t = new Town(def.name, 24, false);
+            if (def.id == "littleville") return CreateLittleville(def);
+            if (def.id == "mudtown") return CreateMudtown(def);
+            const int N = 15;                       // same as the player's starting land
+            var t = new Town(def.name, N, false);
             var rnd = new System.Random(def.seed);
-            int c = 11;
+            int c = (N - 2) / 2;                    // hall (2x3) in the middle
             t.Place(Catalog.Building("town_hall"), c, c, true);
 
             // Main streets: a ring around the hall, plus two long avenues.
             var road = Catalog.Building("road");
-            for (int i = 3; i <= 21; i++) { t.Place(road, i, c - 1, true); t.Place(road, i, c + 3, true); }
-            for (int j = 3; j <= 21; j++) { t.Place(road, c - 1, j, true); t.Place(road, c + 2, j, true); }
+            for (int i = 1; i <= N - 2; i++) { t.Place(road, i, c - 1, true); t.Place(road, i, c + 3, true); }
+            for (int j = 1; j <= N - 2; j++) { t.Place(road, c - 1, j, true); t.Place(road, c + 2, j, true); }
 
             // Candidate lots: every cell next to a road.
             var houses = new[] { "humble_home", "budget_bungalow", "uptown_bungalow", "picket_house", "suburban_home" };
@@ -442,7 +790,7 @@ namespace MonsterMindClone
                 }
             }
             // Decoration
-            PlaceRandom(t, rnd, new[] { "pine_tree", "oak_tree", "cherry_tree" }, 14, 4);
+            PlaceRandom(t, rnd, new[] { "pine_tree", "oak_tree", "cherry_tree" }, 8, 2);
             t.RecomputeRoads();
             return t;
         }

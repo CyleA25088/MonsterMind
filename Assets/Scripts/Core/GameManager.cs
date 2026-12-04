@@ -62,6 +62,7 @@ namespace MonsterMindClone
         {
             if (I != null && I != this) { Destroy(gameObject); return; }
             I = this;
+            Application.runInBackground = true;   // keep ticking when the window loses focus (browsers still throttle; CatchUpRealTime covers that)
             SetupScene();
 
             state = PlayerState.Load();
@@ -82,6 +83,8 @@ namespace MonsterMindClone
                 home = Town.CreateStarterHome();
             }
 
+            // drop anything in the save that isn't in the game any more (e.g. a monster that was taken out)
+            state.monsters.RemoveAll(m => Catalog.Monster(m.id) == null);
             ApplyLand();
             build = gameObject.AddComponent<BuildController>();
             attack = gameObject.AddComponent<AttackController>();
@@ -89,8 +92,10 @@ namespace MonsterMindClone
             gameObject.AddComponent<Tutorial>();
             music = gameObject.AddComponent<MusicPlayer>();
             gameObject.AddComponent<Ambient>();
+            gameObject.AddComponent<TouchInput>();
             gameObject.AddComponent<Highlighter>();
             gameObject.AddComponent<Ghoster>();
+            gameObject.AddComponent<Online>();
             cam.Focus(home);
             if (newGame) Tutorial.I.Begin();
         }
@@ -138,8 +143,43 @@ namespace MonsterMindClone
             Placeholder.Prim(PrimitiveType.Cube, null, new Vector3(15, -0.2f, 15), new Vector3(200, 0.1f, 200), new Color(0.37f, 0.49f, 0.26f), "Field");
         }
 
+        // ---- real-time catch-up ----
+        // Unity stops (or the browser throttles) the game while it's in the background, and caps a long frame to a
+        // fraction of a second. So we watch the real clock: any time the game "lost", we hand to the home town's
+        // construction and shop timers so they keep going while you're tabbed out.
+        System.DateTime lastRealUtc;
+        bool haveRealClock;
+
+        void CatchUpRealTime()
+        {
+            var now = System.DateTime.UtcNow;
+            if (!haveRealClock) { lastRealUtc = now; haveRealClock = true; return; }
+            double gap = (now - lastRealUtc).TotalSeconds - Time.deltaTime;   // real time the frames didn't account for
+            lastRealUtc = now;
+            if (gap < 0.5 || home == null) return;
+            ApplyMissedTime((float)System.Math.Min(gap, 30 * 86400));
+        }
+
+        void ApplyMissedTime(float secs)
+        {
+            foreach (var b in home.buildings)
+            {
+                if (b == null || b.destroyed) continue;
+                if (!b.IsBuilt)
+                {
+                    float left = b.buildRemaining - secs;
+                    // leave a sliver so the building's own Update finishes it (visuals, staffing, XP) next frame
+                    b.buildRemaining = left <= 0f ? 0.0001f : left;
+                    continue;
+                }
+                if (b.def.incomeSeconds > 0 && b.IsFunctional && b.incomeTimer < b.def.incomeSeconds)
+                    b.incomeTimer = Mathf.Min(b.def.incomeSeconds, b.incomeTimer + secs);
+            }
+        }
+
         void Update()
         {
+            CatchUpRealTime();
             // floating text lifetime
             for (int i = floats.Count - 1; i >= 0; i--)
             {
@@ -284,15 +324,17 @@ namespace MonsterMindClone
         public int RepairAllCost()
         {
             int c = 0;
-            foreach (var b in home.buildings) if (!b.def.mobile) c += b.RepairCost;
+            foreach (var b in home.buildings) if (b.IsDamaged && !b.def.mobile) c += b.RepairCost;   // tanks can't be repaired
             return c;
         }
 
         public void RepairAll()
         {
             if (UnderAttack && !Tutorial.Active) { Toast("Can't repair while your town is under attack!"); return; }
-            int cost = RepairAllCost();
-            if (cost == 0) return;
+            int cost = Tutorial.Active ? 0 : RepairAllCost();
+            bool any = false;
+            foreach (var b in home.buildings) if (b.IsDamaged && !b.def.mobile) any = true;
+            if (!any) return;
             if (state.coins < cost) { Toast("Not enough Monsterbucks to repair everything (" + cost + ")."); return; }
             state.coins -= cost;
             int xp = 0;
@@ -327,6 +369,21 @@ namespace MonsterMindClone
             if (!anyAlive || raidElapsed > 90f) EndRaid(!anyAlive);
         }
 
+        /// <summary>Your town's firepower: damage per second of every working defense, plus a little for each bomb.</summary>
+        public float DefensePower()
+        {
+            float p = 0f;
+            foreach (var b in home.buildings)
+            {
+                if (b.def.category != BuildingCategory.Defense || b.destroyed || !b.IsBuilt) continue;
+                if (b.def.trap) { p += b.def.damage / 100f; continue; }
+                if (b.def.manual || b.def.reload <= 0f) continue;
+                // counted even if it's offline (no road / not enough workers): the raiders size up what they SEE
+                p += b.def.damage / b.def.reload;
+            }
+            return p;
+        }
+
         public void StartRaid()
         {
             if (raidActive || mode != GameMode.Home) return;
@@ -334,31 +391,59 @@ namespace MonsterMindClone
             raidElapsed = 0f;
             raidKills = 0;
             build.Cancel();
-            int count = 1 + state.level / 2;
+            // Raids scale with how well you're defended: add up the damage-per-second of every working defense
+            // (bombs count a bit too). More firepower = more monsters, tougher kinds, and kinds above your level.
+            float defense = DefensePower();
+            // ...and with how big the town is: one more raider for every 8 buildings (not counting roads, walls, trees)
+            int size = 0;
+            foreach (var b in home.buildings)
+                if (!b.destroyed && b.def.category != BuildingCategory.Road && b.def.category != BuildingCategory.Decoration) size++;
+            // Sized to the CITY, not to your level: a tiny or wrecked town gets one or two raiders, a big defended one a horde.
+            // Your level only adds a little, and never more than the town itself could justify.
+            int count = 1 + size / 3 + Mathf.FloorToInt(defense / 15f) + Mathf.Min(state.level / 6, size / 6);
+            count = Mathf.Clamp(count, 1, 30);
+            float tough = Mathf.Clamp01(defense / 60f);          // 0..1: how much to favour the beefy monsters
+            // which kinds can show up: limited by level AND by how much town there is to fight over
+            int maxUnlock = Mathf.Min(Mathf.Max(1, state.level - 1), 1 + size / 2) + Mathf.FloorToInt(defense / 20f);
             var pool = new List<MonsterDef>();
-            foreach (var m in Catalog.Monsters) if (m.Buyable && m.unlockLevel <= Mathf.Max(1, state.level - 1)) pool.Add(m);
+            foreach (var m in Catalog.Monsters) if (m.Buyable && m.unlockLevel <= maxUnlock) pool.Add(m);
             if (pool.Count == 0) pool.Add(Catalog.Monster("ape"));
             // The raiders have a plan: one objective for the whole raid, each monster picks its own best lane.
             var plan = RaidPlanner.PickPlan(home);
-            for (int i = 0; i < count; i++)
+            var usedLanes = new Dictionary<Vector3, int>();   // spread raiders over many lanes
+            // "count" is a head count: a monster that comes as a squad (groupSize) uses up that many places
+            int left = count;
+            for (int i = 0; left > 0 && i < 60; i++)
             {
                 var md = pool[Random.Range(0, pool.Count)];
+                if (Mathf.Max(1, md.groupSize) > left)
+                {
+                    // too big a squad for what's left: swap for a single monster if there is one
+                    var single = pool.Find(x => Mathf.Max(1, x.groupSize) <= left);
+                    if (single != null) md = single;
+                }
+                if (Random.value < tough)
+                {
+                    // well-defended town: of two picks, send the tougher one
+                    var other = pool[Random.Range(0, pool.Count)];
+                    if (other.maxHp > md.maxHp) md = other;
+                }
+                left -= Mathf.Max(1, md.groupSize);
                 RaidPlanner.Lane lane;
                 List<Monster> spawned = null;
-                if (RaidPlanner.Choose(home, plan, md, out lane))
+                if (RaidPlanner.Choose(home, plan, md, out lane, usedLanes))
                     spawned = Monster.SpawnGroup(md, lane.spawn, lane.dir, false);
                 else
                 {
                     // nothing worth planning for: fall back to a random lane
-                    float l = Random.Range(0, home.size) + 0.5f;
-                    Vector3 spawn, dir;
-                    if (AttackController.LaneFromPoint(home, home.root.transform.position + new Vector3(-1f, 0, l), out spawn, out dir))
-                        spawned = Monster.SpawnGroup(md, spawn, dir, false);
+                    // from the nearest unbought land (or just off the map) on a random row
+                    float l = Random.Range(home.areaMin, home.areaMax + 1) + 0.5f;
+                    spawned = Monster.SpawnGroup(md, home.root.transform.position + new Vector3(home.areaMin - 0.5f, 0, l), Vector3.right, false);
                 }
                 // arrive a little staggered, not all in the same instant
                 if (spawned != null) foreach (var m in spawned) m.hold = i * Random.Range(1.5f, 3f);
             }
-            Toast("INCOMING ATTACK! " + RaidPlanner.Describe(plan));
+            Toast("INCOMING ATTACK! " + count + " MONSTERS. " + RaidPlanner.Describe(plan));
         }
 
         void EndRaid(bool repelled)
@@ -400,7 +485,7 @@ namespace MonsterMindClone
                     return "Requires " + kv.Value + "x " + Catalog.Monster(kv.Key).name;
             int total = 0;
             foreach (var m in state.monsters) total += m.count;
-            if (total == 0) return "You have no monsters! Buy some at home.";
+            if (total == 0 && t.snapshot == null && !t.hidden) return "You have no monsters! Buy some at home.";   // friends' towns (and Doomsday's) you can always visit
             return null;
         }
 
@@ -411,7 +496,9 @@ namespace MonsterMindClone
             CollectAllPickups();
             home.Show(false);
             refundedGroups.Clear();
-            enemy = Town.CreateEnemy(t);
+            // come back to the town exactly as you left it last time (wrecks, damage, tank positions)
+            var saved = t.snapshot ?? state.GetEnemyTown(t.id);   // a friend's town comes straight from the server
+            enemy = saved != null && saved.buildings.Count > 0 ? Town.CreateEnemyFromSave(t, saved) : Town.CreateEnemy(t);
             mode = GameMode.Attack;
             attack.Begin(t, enemy);
             attack.noAutoFinish = t.id == "littleville";
@@ -435,6 +522,21 @@ namespace MonsterMindClone
                 foreach (var m in monsters) if (m != null && !m.Dead && m.playerOwned) RefundMonster(m);
             for (int i = monsters.Count - 1; i >= 0; i--) if (monsters[i] != null) Destroy(monsters[i].gameObject);
             monsters.Clear();
+            // leaving a friend's town: let them know (and how much you smashed)
+            if (enemy != null && attack.def != null && attack.def.snapshot != null && Online.I != null)
+            {
+                int wrecked = 0;
+                foreach (var b in enemy.buildings)
+                    if (b.destroyed && b.def.category != BuildingCategory.Road && !b.def.wall) wrecked++;
+                foreach (var sb in attack.def.snapshot.buildings) if (sb.destroyed) { var d = Catalog.Building(sb.defId); if (d != null && d.category != BuildingCategory.Road && !d.wall) wrecked--; }
+                Online.I.OnLeftTown(Mathf.Max(0, wrecked));
+            }
+            // remember the town as you leave it; once you've beaten it, it's rebuilt fresh for next time
+            if (enemy != null && attack.def != null && attack.def.snapshot == null)   // friends' towns aren't kept: next time you get their latest
+            {
+                if (attack.finished && attack.success) state.ClearEnemyTown(attack.def.id);
+                else state.SetEnemyTown(new SavedTown { id = attack.def.id, size = enemy.size, buildings = enemy.Serialize() });
+            }
             attack.Cleanup();
             if (enemy != null) enemy.Dispose();
             enemy = null;
@@ -556,6 +658,8 @@ namespace MonsterMindClone
 
         // ================= town sign typing =================
         public bool signEditing;
+        /// <summary>A text box has the keyboard (town sign, login, add friend): keys shouldn't pan the camera.</summary>
+        public bool Typing { get { return signEditing || (Online.I != null && Online.I.typing); } }
 
         public void BeginSignEdit()
         {
@@ -639,6 +743,7 @@ namespace MonsterMindClone
             if (home == null) return;
             state.buildings = home.Serialize();
             state.Save();
+            if (Online.I != null && !Tutorial.Active) Online.I.QueueUpload();   // friends see your latest town
         }
 
         public void ResetSave()
@@ -662,7 +767,7 @@ namespace MonsterMindClone
         }
 
         // ---------- land ----------
-        public const int StartLand = 20, LandStep = 4, LandPrice = 1000000, LandPriceCredits = 29 /* from the original screenshot */;
+        public const int StartLand = 15, LandStep = 4, LandPrice = 1000000, LandPriceCredits = 29 /* from the original screenshot */;
         public int LandSize { get { return Mathf.Min(home != null ? home.size : 30, StartLand + LandStep * state.landExpansions); } }
         public bool CanExpandLand { get { return home != null && LandSize < home.size; } }
 
@@ -689,7 +794,9 @@ namespace MonsterMindClone
             return true;
         }
 
-        void OnApplicationPause(bool paused) { if (paused && mode == GameMode.Home && !Tutorial.Active) Save(); }
+        void OnApplicationPause(bool paused) { if (paused && mode == GameMode.Home && !Tutorial.Active && !raidActive) Save(); }
+        // switching browser tab / minimising: save now, the page may never come back
+        void OnApplicationFocus(bool focused) { if (!focused && mode == GameMode.Home && !Tutorial.Active && !raidActive) Save(); }
         void OnApplicationQuit() { if (mode == GameMode.Home && !Tutorial.Active) Save(); }
     }
 }

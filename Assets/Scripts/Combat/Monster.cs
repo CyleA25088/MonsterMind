@@ -20,6 +20,8 @@ namespace MonsterMindClone
         public float pauseFor;                // stand still for a moment (no clock shown, unlike hold)
         public bool passThrough;              // intro: walks on through buildings without attacking them
         public float hold;                    // seconds to wait before marching in (shown as a clock)
+        /// <summary>Still waiting outside town (not walking yet): defenses and tanks ignore it until it moves.</summary>
+        public bool Waiting { get { return hold > 0f; } }
         public int group;                     // monsters released together (e.g. 3 zombies) share a group id
         static int nextGroup = 1;
 
@@ -134,6 +136,21 @@ namespace MonsterMindClone
             model.localRotation = Quaternion.Slerp(model.localRotation, Quaternion.identity, Time.deltaTime * 5f);
         }
 
+        /// <summary>Frostbite's breath frosts over defenses around where it lands, slowing them down for a while.</summary>
+        void FrostBreath(Building hit)
+        {
+            const float Radius = 1.8f, Seconds = 6f;
+            var town = hit.town;
+            if (town == null) return;
+            foreach (var b in town.buildings)
+                if (b.def.category == BuildingCategory.Defense && !b.def.trap && !b.destroyed &&
+                    Vector3.Distance(new Vector3(b.Center.x, 0, b.Center.z), new Vector3(hit.Center.x, 0, hit.Center.z)) <= Radius + Mathf.Max(b.def.sizeX, b.def.sizeZ) * 0.5f)
+                    b.Freeze(Seconds);
+            for (int i = 0; i < 6; i++)
+                Puff.Spawn(hit.Center + new Vector3(Random.Range(-0.6f, 0.6f), Random.Range(0.1f, 0.6f), Random.Range(-0.6f, 0.6f)),
+                    0.2f, 0.6f, new Color(0.85f, 0.95f, 1f), 1.2f, 0.1f, 0.85f);
+        }
+
         void Attack(Building b)
         {
             attackCd -= Time.deltaTime;
@@ -141,9 +158,10 @@ namespace MonsterMindClone
             {
                 attackCd = def.attackRate;
                 punchTime = Time.time;
-                if (def.beam) Beam.Spawn(AimPoint + transform.forward * 0.2f, b.Center + Vector3.up * 0.4f, def.id == "ufo" ? new Color(0.4f, 1f, 0.5f) : new Color(1f, 0.2f, 0.15f));
+                if (def.beam) Beam.Spawn(AimPoint + transform.forward * 0.2f, b.Center + Vector3.up * 0.4f, def.id == "ufo" ? new Color(0.4f, 1f, 0.5f) : def.id == "frostbite" ? new Color(0.75f, 0.95f, 1f) : new Color(1f, 0.2f, 0.15f));   // frost breath is icy white-blue
                 b.TakeDamage(def.damage);
                 GameManager.I.OnMonsterDealtDamage(this, def.damage);
+                if (def.id == "frostbite") FrostBreath(b);
             }
             float k = Mathf.Clamp01(1f - (Time.time - punchTime) / 0.3f);
             model.localPosition = new Vector3(0, BaseY, def.beam ? 0f : k * 0.25f);

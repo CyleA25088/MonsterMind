@@ -116,9 +116,15 @@ namespace MonsterMindClone
                 foreach (var b in town.buildings) if (b.def.category == BuildingCategory.Road) roads++;
                 int cars = 0, people = 0;
                 foreach (var m in movers) if (m.person) people++; else cars++;
-                int maxCars = Mathf.Clamp(roads / 12, 1, 6), maxPeople = Mathf.Clamp(roads / 8, 1, 8);
-                if (cars < maxCars && Random.value < 0.6f) Spawn(false);
-                else if (people < maxPeople) Spawn(true);
+                // busier towns have busier streets: how many people and cars, and how often they appear, follow the
+                // town's population. Cars are a lot rarer than people. No population = empty streets.
+                int pop = Mathf.Max(0, town.PopulationTotal);
+                int maxPeople = Mathf.Min(Mathf.Clamp(roads / 6, 1, 12), pop / 12);
+                int maxCars = Mathf.Min(Mathf.Clamp(roads / 12, 1, 4), pop / 60);
+                float peopleChance = Mathf.Clamp01(pop / 120f);
+                float carChance = Mathf.Clamp(pop / 400f, 0f, 0.3f);
+                if (cars < maxCars && Random.value < carChance) Spawn(false);
+                else if (people < maxPeople && Random.value < peopleChance) Spawn(true);
             }
 
             for (int i = movers.Count - 1; i >= 0; i--)
@@ -146,9 +152,12 @@ namespace MonsterMindClone
             var dir = new Vector2Int(side.y, -side.x);
             if (Random.value < 0.5f) dir = Neg(dir);
 
-            var go = new GameObject("Businessman");
+            // about half the people out walking are businessmen, half are women in dresses
+            bool woman = Random.value < 0.5f;
+            var go = new GameObject(woman ? "Woman" : "Businessman");
             go.transform.SetParent(town.root.transform, false);
-            Placeholder.PersonModel(go.transform);
+            if (woman) Placeholder.WomanModel(go.transform, Random.Range(0, 16));
+            else Placeholder.PersonModel(go.transform);
             var m = new Mover
             {
                 tr = go.transform, cell = spot.Key, side = side, dir = dir,

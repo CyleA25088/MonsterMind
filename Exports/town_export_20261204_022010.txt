@@ -1,0 +1,60 @@
+// ==============================================================
+// MonsterMind town export: "Home"  (2026-12-04 02:20)
+// Paste the body into Town.CreateStarterHome() in Assets/Scripts/World/Town.cs.
+// Coordinates are (x, z) of each building's corner cell.
+// ==============================================================
+var t = new Town("Home", 30, true);
+var road = Catalog.Building("road");
+
+// ---------- Town Hall (1) ----------
+t.Place(Catalog.Building("town_hall"), 14, 13, true);
+
+// ---------- Roads (42) ----------
+for (int x = 13; x <= 16; x++) t.Place(road, x, 12, true);
+for (int x = 7; x <= 13; x++) t.Place(road, x, 14, true);
+for (int x = 12; x <= 18; x++) t.Place(road, x, 16, true);
+for (int x = 8; x <= 12; x++) t.Place(road, x, 18, true);
+for (int z = 15; z <= 17; z++) t.Place(road, 8, z, true);
+for (int z = 19; z <= 21; z++) t.Place(road, 12, z, true);
+for (int z = 10; z <= 11; z++) t.Place(road, 15, z, true);
+for (int z = 7; z <= 10; z++) t.Place(road, 16, z, true);
+for (int z = 13; z <= 15; z++) t.Place(road, 16, z, true);
+t.Place(road, 13, 11, true);
+t.Place(road, 13, 13, true);
+t.Place(road, 13, 15, true);
+t.Place(road, 12, 17, true);
+
+// ---------- Homes (8) ----------
+t.Place(Catalog.Building("budget_bungalow"), 10, 15, true);
+
+t.Place(Catalog.Building("humble_home"), 9, 15, true);
+
+t.Place(Catalog.Building("picket_house"), 9, 12, true);
+t.Place(Catalog.Building("picket_house"), 13, 17, true);
+
+t.Place(Catalog.Building("trailer"), 9, 17, true);
+t.Place(Catalog.Building("trailer"), 10, 17, true);
+
+t.Place(Catalog.Building("uptown_bungalow"), 12, 9, true);
+t.Place(Catalog.Building("uptown_bungalow"), 11, 12, true);
+
+// ---------- Shops (5) ----------
+t.Place(Catalog.Building("barbers"), 17, 17, true);
+
+t.Place(Catalog.Building("diner"), 18, 15, true);
+
+t.Place(Catalog.Building("gas_station"), 15, 17, true);
+
+t.Place(Catalog.Building("hot_dog"), 16, 11, true);
+t.Place(Catalog.Building("hot_dog"), 19, 16, true);
+
+// ---------- Trees and decorations (4) ----------
+t.Place(Catalog.Building("cherry_tree"), 12, 15, true);
+
+t.Place(Catalog.Building("oak_tree"), 14, 11, true);
+
+t.Place(Catalog.Building("pine_tree"), 17, 15, true);
+t.Place(Catalog.Building("pine_tree"), 11, 17, true);
+
+t.RecomputeRoads();
+return t;

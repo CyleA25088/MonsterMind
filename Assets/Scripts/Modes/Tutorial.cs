@@ -123,6 +123,9 @@ namespace MonsterMindClone
             if (I.inIntro) return id == "btn:skipintro";
             if (I.CurrentPopup != null) return id == "btn:nice";
             if (id == "btn:skiptutorial" || id == "btn:gear" || (id != null && id.StartsWith("menu:"))) return true;
+            // free to browse the shop: switching tabs and flipping pages is always fine (and the arrows lead back);
+            // only buying / placing is limited to what the tutorial asks for
+            if (id != null && (id.StartsWith("tab:") || id == "tray:prev" || id == "tray:next" || id == "col:prev" || id == "col:next" || id == "friends:prev" || id == "friends:next")) return true;
             string t = Target;
             if (t == null) return true;
             if (t == "deploy:any" && id != null && id.StartsWith("mcard:")) return true;
@@ -213,7 +216,8 @@ namespace MonsterMindClone
         }
 
         // tutorial spots on the starter layout (see Town.CreateStarterHome)
-        const int GapX = 14, GapZ = 17;
+        const int OX = Town.StarterOX, OZ = Town.StarterOZ;   // the starter layout's shift
+        const int GapX = 11 + OX, GapZ = 14 + OZ;
         int nestsBefore, bungalowsBefore;
 
         int Count(string id)
@@ -321,6 +325,15 @@ namespace MonsterMindClone
                     key = cx + "," + cz + "," + sx + "," + sz;
                 }
             }
+            // the attack lane: highlight the first cell of the column the monster should go down
+            Town markTown = gm != null ? gm.home : null;
+            int laneCol;
+            if (key == null && TryLaneTarget(out laneCol) && gm != null && gm.attack != null && gm.attack.town != null)
+            {
+                markTown = gm.attack.town;
+                cx = laneCol; cz = 0; sx = sz = 1;
+                key = "lane:" + laneCol + "@" + markTown.name;
+            }
             if (key == cellMarkerKey) return;
             cellMarkerKey = key;
             if (cellMarker != null) Destroy(cellMarker);
@@ -328,7 +341,7 @@ namespace MonsterMindClone
             if (key == null) return;
 
             cellMarker = new GameObject("TutorialCellMarker");
-            cellMarker.transform.SetParent(gm.home.root.transform, false);
+            cellMarker.transform.SetParent(markTown.root.transform, false);
             const float y = 0.11f, w = 0.05f, dash = 0.2f, gap = 0.13f;
             var white = new Color(0.97f, 0.97f, 0.95f);
             // walk each edge of the footprint laying short dashes
@@ -387,9 +400,29 @@ namespace MonsterMindClone
             if (gm.mode == GameMode.Attack) gm.EndAttack();
             if (gm.mode == GameMode.Map) gm.CloseMap();
             foreach (var b in gm.home.buildings) if (b.IsDamaged) b.Repair();
-            if (gm.home.At(GapX, GapZ) == null) gm.home.Place(Catalog.Building("road"), GapX, GapZ, true);
+            if (raidApe != null) { gm.monsters.Remove(raidApe); Destroy(raidApe.gameObject); raidApe = null; }
+            // put down everything the tutorial would have had you build, so a skipped town ends up the same
+            PlaceIfEmpty("road", GapX, GapZ);
+            PlaceIfEmpty("machine_gun_nest", 15 + OX, 12 + OZ);
+            PlaceIfEmpty("budget_bungalow", 15 + OX, 16 + OZ);
+            // anything still under construction from the tutorial finishes now
+            foreach (var b in gm.home.buildings) if (!b.IsBuilt && !b.destroyed) b.buildRemaining = 0.0001f;
+            // the reward house goes in your inventory, ready to place wherever you like
+            if (!gaveRewardHouse && gm.state.GetItem("humble_home") < 1) gm.state.AddItem("humble_home", 1);
             if (raidApe != null) { gm.monsters.Remove(raidApe); Destroy(raidApe.gameObject); }
             Finish();
+        }
+
+        bool gaveRewardHouse;
+
+        void PlaceIfEmpty(string id, int x, int z)
+        {
+            var d = Catalog.Building(id);
+            if (d == null) return;
+            for (int i = 0; i < d.sizeX; i++)
+                for (int j = 0; j < d.sizeZ; j++)
+                    if (gm.home.At(x + i, z + j) != null) return;
+            gm.home.Place(d, x, z, true);
         }
 
         void Finish()
@@ -439,7 +472,10 @@ namespace MonsterMindClone
         int LaneThroughHall()
         {
             var t = gm.attack.town;
-            return t != null && t.townHall != null ? t.townHall.x : 0;
+            if (t == null) return 0;
+            // the first attack goes in on the hot dog stand at the front edge of Doomsday's town
+            foreach (var b in t.buildings) if (b.def.id == "hot_dog") return b.x;
+            return t.townHall != null ? t.townHall.x : 0;
         }
 
         Func<string> DeployTarget()
@@ -553,25 +589,25 @@ namespace MonsterMindClone
             {
                 enter = () => { gm.build.Cancel(); nestsBefore = Count("machine_gun_nest"); },
                 say = "DEFENCE IS CRITICAL. BUILD A GUN NEST TO PROTECT OUR CITY!",
-                target = BuildTarget("Defense", "machine_gun_nest", "cell:15,14"),
+                target = BuildTarget("Defense", "machine_gun_nest", "cell:" + (15 + OX) + "," + (12 + OZ)),
                 done = () => Count("machine_gun_nest") > nestsBefore,
             });
             steps.Add(new Step
             {
                 sayFn = () =>
                 {
-                    var g = gm.home.At(15, 14);
+                    var g = gm.home.At(15 + OX, 12 + OZ);
                     float k = g == null || g.def.buildSeconds <= 0 ? 1f : 1f - g.buildRemaining / g.def.buildSeconds;
                     return k < 0.34f ? "STARTING..." : k < 0.67f ? "PRETTY QUICK..." : "COMING ALONG NICELY...";
                 },
                 target = () => "wait",
-                done = () => { var g = gm.home.At(15, 14); return g == null || g.IsBuilt; },
+                done = () => { var g = gm.home.At(15 + OX, 12 + OZ); return g == null || g.IsBuilt; },
             });
             steps.Add(new Step
             {
                 say = "BUSINESSES AND WEAPONS NEED HIGH POPULATIONS, BUILD A BUNGALOW TO PROVIDE MORE!",
                 enter = () => { bungalowsBefore = Count("budget_bungalow"); },
-                target = BuildTarget("Homes", "budget_bungalow", "cell:15,11"),
+                target = BuildTarget("Homes", "budget_bungalow", "cell:" + (15 + OX) + "," + (16 + OZ)),
                 done = () => Count("budget_bungalow") > bungalowsBefore,
             });
 
@@ -581,19 +617,23 @@ namespace MonsterMindClone
                 enter = () =>
                 {
                     gm.build.Cancel();
-                    raidApe = Monster.Spawn(Catalog.Monster("ape"), gm.home.root.transform.position + new Vector3(gm.home.size + 1f, 0, 14.5f), Vector3.left, false);
-                    raidApe.hold = 9999f;
-                    gm.cam.focus = gm.home.root.transform.position + new Vector3(19f, 0, 14f);
+                    // walks in straight away from a few cells out, and stops just short of the bomb spot
+                    raidApe = Monster.Spawn(Catalog.Monster("ape"), gm.home.root.transform.position + new Vector3(gm.home.areaMax + 4.5f, 0, 14.5f + OZ), Vector3.left, false);
+                    raidApe.hold = 0f;
+                    raidApeParked = false;
+                    gm.cam.focus = gm.home.root.transform.position + new Vector3(19f + OX, 0, 14f + OZ);
                 },
                 say = "INCOMING ATTACK! LOOKS LIKE WE HAVE A MONSTER COMING OUR WAY!",
                 target = () => "wait",
                 done = () => stepT > 3.5f,
+                update = ParkRaidApe,
             });
             steps.Add(new Step
             {
                 say = "PLACE DOWN A BOMB! BE CAREFUL THOUGH, THEY'LL DAMAGE ANYTHING IN THEIR BLAST RADIUS.",
-                target = BuildTarget("Bombs", "basic_bomb", "cell:19,14"),
+                target = BuildTarget("Bombs", "basic_bomb", "cell:" + (19 + OX) + "," + (14 + OZ)),
                 done = () => B("basic_bomb") != null,
+                update = ParkRaidApe,
             });
             steps.Add(new Step
             {
@@ -672,7 +712,7 @@ namespace MonsterMindClone
                     ? "NOW PUT IT DOWN ANYWHERE YOU LIKE. MAKE SURE IT'S ATTACHED TO A ROAD OR THE TOWN HALL THOUGH!"
                     : "A GREAT IDEA WE NEED MORE POPULATION!",
                 target = BuildTarget("Homes", "humble_home", "place:any"),
-                enter = () => { if (gm.state.GetItem("humble_home") < 1) gm.state.AddItem("humble_home", 1); },
+                enter = () => { gaveRewardHouse = true; if (gm.state.GetItem("humble_home") < 1) gm.state.AddItem("humble_home", 1); },
                 done = () => gm.state.GetItem("humble_home") < 1,
             });
             var great = new Popup { title = "GREAT JOB!", art = "globe" };
@@ -691,6 +731,16 @@ namespace MonsterMindClone
                 say = "GREAT WORK, I THINK YOU ARE READY TO TAKE ON MORE CITIES AND EVEN YOUR FRIENDS!",
                 done = () => stepT > 0.2f,
             });
+        }
+
+        bool raidApeParked;
+
+        /// <summary>The tutorial raider marches in, then waits a few cells short of the bomb cell (19,14) until the bomb is down.</summary>
+        void ParkRaidApe()
+        {
+            if (raidApe == null || raidApe.Dead || raidApeParked) return;
+            float x = raidApe.transform.position.x - gm.home.root.transform.position.x;
+            if (x <= 19.5f + OX + 3f) { raidApe.hold = 9999f; raidApeParked = true; }
         }
 
         void KillApeIfStuck()
