@@ -159,7 +159,7 @@ namespace MonsterMindClone
         // it's boxed in - and shoots from there.
         enum DriveState { Pause, Turn, Roll }
         DriveState driveState = DriveState.Pause;
-        float driveTimer = 1f, yaw, targetYaw;
+        float driveTimer = 1f, yaw, targetYaw, nextStuckLog;
         Vector2Int heading = new Vector2Int(0, 1);
         Vector3 rollTo;
         const float TurnSpeed = 70f, RollSpeed = 0.7f;
@@ -289,9 +289,20 @@ namespace MonsterMindClone
                         if (dist < best) { best = dist; target = m; }
                     }
                     // nothing to chase, already in range, or the monster's still too far off to bother (more than 1.5x range)
-                    if (target == null || best <= def.range * 0.8f || best > def.range * 1.5f) break;
+                    // (measured edge to edge in cells, so a monster standing next to a big building still counts)
+                    if (target == null || best <= def.range * 0.8f || best > def.range * 1.5f + 0.5f) break;
                     Vector2Int step;
-                    if (!NextStepTowards(target.transform.position, out step)) break;   // already as close as it can get
+                    if (!NextStepTowards(target.transform.position, out step))
+                    {
+                        // a monster's in reach but there's no free cell that gets closer: say why in the Console
+                        if (Time.time > nextStuckLog)
+                        {
+                            nextStuckLog = Time.time + 5f;
+                            Debug.Log("[Tank] at cell (" + x + "," + z + ") sees " + target.def.name + " " + best.ToString("0.0") +
+                                      " away but every way closer is blocked (buildings all round?).");
+                        }
+                        break;
+                    }
                     if (step == heading) { StartRoll(); break; }
                     heading = step;                     // turn slowly to face the new direction, then roll
                     targetYaw = YawOf(heading);
