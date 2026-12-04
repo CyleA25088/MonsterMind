@@ -112,7 +112,8 @@ namespace MonsterMindClone
         /// </summary>
         static bool UnderAttack(GameManager gm)
         {
-            if (gm.mode == GameMode.Attack) return true;
+            // in someone's town: just looking around keeps the normal music; it kicks in once you release a monster
+            if (gm.mode == GameMode.Attack) return gm.attack == null || gm.attack.def == null || gm.attack.def.snapshot == null || gm.attack.started;
             if (Tutorial.Active && Tutorial.I.inIntro) return true;
             if (gm.raidActive) return true;
             if (gm.mode == GameMode.Home)

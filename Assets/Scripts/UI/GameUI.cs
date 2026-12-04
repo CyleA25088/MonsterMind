@@ -205,13 +205,18 @@ namespace MonsterMindClone
         // ================================================================== main
         void OnGUI()
         {
-            if (gm == null || gm.home == null) return;
+            if (gm == null) return;
             if (!ready) Init();
             if (Event.current.type == EventType.Layout) InputShim.UiBlockers.Clear();
 
             scale = Screen.height / RefH;
             W = Screen.width / scale; H = RefH;
             GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1));
+
+            // log in first: the default town sits blurred and dark behind the form, and nothing else runs or shows
+            if (Online.I != null && Online.I.NeedsLogin) { DrawLoginScreen(); return; }
+            EndBlur();
+            if (gm.home == null) return;
 
             if (Event.current.type == EventType.Layout) targetRects.Clear();
             var tut = Tutorial.I;
@@ -271,7 +276,7 @@ namespace MonsterMindClone
             if (tutOn)
             {
                 if (tut.CurrentPopup != null) DrawPopup(tut.CurrentPopup);
-                else DrawTutorialArrow();
+                else if (!onlineOpen) DrawTutorialArrow();
                 var skip = new Rect(W - 128, 52, 112, 22);
                 Fill(skip, new Color(0, 0, 0, 0.45f), 11);
                 Text(skip, "SKIP TUTORIAL", 11, new Color(1, 1, 1, 0.8f), TextAnchor.MiddleCenter, true);
@@ -1238,7 +1243,11 @@ namespace MonsterMindClone
                 if (gm.mode == GameMode.Attack) gm.EndAttack();
                 else gm.cam.Focus(gm.home);
             }
-            if (BigButton(new Rect(x, H - 86, 70, 62), Hex("F4BC1C"), "user-group", "FRIENDS", Ink, "btn:friends"))
+            // with the friends notebook open, this button takes you back: to the shop at home, to your monsters in an attack
+            bool back = friendsOpen && !Tutorial.Active;
+            string fIcon = !back ? "user-group" : gm.mode == GameMode.Attack ? "dragon" : "bag-shopping";
+            string fLabel = !back ? "FRIENDS" : gm.mode == GameMode.Attack ? "MONSTERS" : "SHOP";
+            if (BigButton(new Rect(x, H - 86, 70, 62), Hex("F4BC1C"), fIcon, fLabel, Ink, "btn:friends"))
             {
                 if (Tutorial.Active) gm.Toast("Finish the tutorial first!");
                 else { friendsOpen = !friendsOpen; if (gm.mode == GameMode.Home) gm.build.Cancel(); }
@@ -2248,6 +2257,94 @@ namespace MonsterMindClone
             var e = Event.current;
             return e.type == EventType.KeyDown && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter)
                 && GUI.GetNameOfFocusedControl() == "mm_" + control;
+        }
+
+        // ================================================================== login screen
+        RenderTexture blurRT;
+
+        /// <summary>The world camera draws into a tiny texture that's stretched over the screen: a cheap, soft blur.</summary>
+        void BeginBlur()
+        {
+            var c = Camera.main;
+            if (c == null) return;
+            int w = Mathf.Max(32, Screen.width / 7), h = Mathf.Max(32, Screen.height / 7);
+            if (blurRT == null || blurRT.width != w || blurRT.height != h)
+            {
+                if (blurRT != null) { c.targetTexture = null; blurRT.Release(); Destroy(blurRT); }
+                blurRT = new RenderTexture(w, h, 16) { filterMode = FilterMode.Bilinear, name = "LoginBlur" };
+            }
+            c.targetTexture = blurRT;
+        }
+
+        void EndBlur()
+        {
+            if (blurRT == null) return;
+            var c = Camera.main;
+            if (c != null && c.targetTexture == blurRT) c.targetTexture = null;
+            blurRT.Release(); Destroy(blurRT); blurRT = null;
+        }
+
+        void DrawLoginScreen()
+        {
+            BeginBlur();
+            var full = new Rect(0, 0, W, H);
+            GUI.DrawTexture(full, Texture2D.blackTexture);
+            if (blurRT != null)
+            {
+                // two slightly offset passes smooth out the blocky upscale
+                GUI.DrawTexture(full, blurRT, ScaleMode.StretchToFill);
+                var old = GUI.color; GUI.color = new Color(1, 1, 1, 0.5f);
+                GUI.DrawTexture(new Rect(-3, -2, W + 6, H + 4), blurRT, ScaleMode.StretchToFill);
+                GUI.color = old;
+            }
+            Fill(full, new Color(0.02f, 0.04f, 0.02f, 0.62f));
+            GUI.DrawTexture(full, vignette, ScaleMode.StretchToFill);
+            if (Event.current.type == EventType.MouseDown || Event.current.type == EventType.ScrollWheel)
+            { /* the panel below handles its own clicks; everything else is swallowed at the end */ }
+
+            Text(new Rect(0, H * 0.13f, W, 70), "MONSTERMIND", 58, Hex("F2C230"), TextAnchor.MiddleCenter, true, 3f);
+            Text(new Rect(0, H * 0.13f + 62, W, 24), "LOG IN TO PLAY - YOUR TOWN IS SAVED ONLINE", 14, Color.white, TextAnchor.MiddleCenter, true, 1.2f);
+
+            var on = Online.I;
+            var r = new Rect(W / 2 - 190, H / 2 - 120, 380, 290);
+            Fill(new Rect(r.x + 5, r.y + 6, r.width, r.height), new Color(0, 0, 0, 0.45f), 4);
+            Box(r, Hex("F1E9D2"), Hex("6B5D44"), 3, 4);
+            Color ink = Hex("3A3326");
+            float y = r.y + 22;
+            switch (on.status)
+            {
+                case Online.Status.Starting:
+                case Online.Status.Busy:
+                    Text(new Rect(r.x, r.y + 110, r.width, 30), "CONNECTING...", 20, ink, TextAnchor.MiddleCenter, true);
+                    break;
+
+                case Online.Status.Unavailable:
+                    Text(new Rect(r.x + 20, r.y + 50, r.width - 40, 70), "CAN'T REACH THE SERVER RIGHT NOW. CHECK YOUR CONNECTION AND RESTART, OR PLAY OFFLINE (THIS DEVICE'S SAVE ONLY).", 13, ink, TextAnchor.MiddleCenter, true, 0f, true);
+                    if (SmallButton(new Rect(r.x + 110, r.y + 160, 160, 38), "PLAY OFFLINE", Hex("8A846F"), "login:offline")) on.PlayOffline();
+                    break;
+
+                default:
+                {
+                    Text(new Rect(r.x + 30, y, 200, 18), "USERNAME", 11, ink, TextAnchor.MiddleLeft, true);
+                    loginUser = Field(new Rect(r.x + 30, y + 20, r.width - 60, 34), "user", loginUser, false, "3-20 letters or numbers");
+                    y += 66;
+                    Text(new Rect(r.x + 30, y, 200, 18), "PASSWORD", 11, ink, TextAnchor.MiddleLeft, true);
+                    loginPass = Field(new Rect(r.x + 30, y + 20, r.width - 60, 34), "pass", loginPass, true, "8+ chars: Aa, 1 and a symbol");
+                    y += 72;
+                    bool go = EnterPressed("pass") || EnterPressed("user");
+                    if (SmallButton(new Rect(r.x + 30, y, 150, 38), "LOG IN", Hex("3E8FD8"), "login:login") || go) { GUI.FocusControl(null); on.LogIn(loginUser, loginPass, false); }
+                    if (SmallButton(new Rect(r.xMax - 180, y, 150, 38), "CREATE ACCOUNT", Hex("3FA34D"), "login:signup")) { GUI.FocusControl(null); on.LogIn(loginUser, loginPass, true); }
+                    break;
+                }
+            }
+            if (!string.IsNullOrEmpty(on.message))
+                Text(new Rect(r.x + 16, r.yMax - 48, r.width - 32, 40), on.message.ToUpper(), 11,
+                    on.messageIsError ? Hex("C0392B") : Hex("2E7D32"), TextAnchor.MiddleCenter, true, 0f, true);
+
+            on.typing = GUI.GetNameOfFocusedControl().StartsWith("mm_");
+            // nothing behind the login screen can be clicked
+            var e = Event.current;
+            if (e.type == EventType.MouseDown || e.type == EventType.MouseUp || e.type == EventType.ScrollWheel) e.Use();
         }
 
         /// <summary>The friends window: log in / create an account, your own friend name to share, add a friend by

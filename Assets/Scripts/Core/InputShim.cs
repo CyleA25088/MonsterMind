@@ -27,6 +27,7 @@ namespace MonsterMindClone
         {
             get
             {
+                if (Online.I != null && Online.I.NeedsLogin) return true;   // the login screen covers everything
                 Vector2 p = MousePosition;
                 Vector2 gui = new Vector2(p.x, Screen.height - p.y);
                 foreach (var r in UiBlockers) if (r.Contains(gui)) return true;

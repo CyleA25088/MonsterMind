@@ -58,6 +58,19 @@ namespace MonsterMindClone
         public string friendName;           // your own "Name#1234": what friends type to add you
         public bool typing;                 // a text box has focus (GameUI sets it) so keys don't pan the camera
         public bool loadingTown;
+        public bool offline;                // chose "play offline" because the server couldn't be reached
+
+        /// <summary>True while the login screen should cover the game.</summary>
+        public bool NeedsLogin
+        {
+            get
+            {
+                var gm = GameManager.I;
+                if (gm == null) return false;
+                if (gm.home == null) return true;                  // nothing loaded yet
+                return !offline && status != Status.SignedIn;      // logged out mid-game
+            }
+        }
 
         public readonly List<FriendInfo> friends = new List<FriendInfo>();
         public readonly List<FriendInfo> incoming = new List<FriendInfo>();
@@ -67,6 +80,7 @@ namespace MonsterMindClone
         bool friendsReady, uploadQueued;
         float nextUpload, nextRefresh;
         const string TownKey = "town";
+        const string SaveKey = "save";      // your whole game (private: only you can read it)
 
         void Awake() { I = this; }
 
@@ -111,9 +125,14 @@ namespace MonsterMindClone
             catch (Exception e) { Fail("Signed in, but friends couldn't load.", e, Status.SignedIn); }
         }
 
-        public void LogOut()
+        public async void LogOut()
         {
             if (status != Status.SignedIn) return;
+            var gm = GameManager.I;
+            if (gm != null && gm.mode == GameMode.Attack) gm.EndAttack();
+            if (gm != null) gm.Save();
+            status = Status.Busy;
+            try { await UploadAsync(); } catch (Exception e) { Debug.LogWarning(e); }
             try { AuthenticationService.Instance.SignOut(true); } catch (Exception e) { Debug.LogWarning(e); }
             friends.Clear(); incoming.Clear(); outgoing.Clear();
             friendName = null; friendsReady = false;
@@ -141,8 +160,31 @@ namespace MonsterMindClone
             catch (Exception e) { Debug.LogWarning("[Online] friends unavailable: " + e); Say("Friends list couldn't load.", true); }
 
             status = Status.SignedIn;
+            offline = false;
+
+            // your world: the server copy (if any) decides what loads, so a new browser doesn't start you over
+            PlayerState cloud = null;
+            try { cloud = await LoadCloudSave(); }
+            catch (Exception e) { Debug.LogWarning("[Online] couldn't load cloud save: " + e); }
+            if (GameManager.I != null) GameManager.I.OnSignedIn(cloud, auth.PlayerId);
             QueueUpload();
             nextUpload = 0f;
+        }
+
+        async Task<PlayerState> LoadCloudSave()
+        {
+            var res = await CloudSaveService.Instance.Data.Player.LoadAsync(new HashSet<string> { SaveKey });
+            Unity.Services.CloudSave.Models.Item item;
+            if (res == null || !res.TryGetValue(SaveKey, out item) || item == null || item.Value == null) return null;
+            string json = item.Value.GetAs<string>();
+            return string.IsNullOrEmpty(json) ? null : JsonUtility.FromJson<PlayerState>(json);
+        }
+
+        /// <summary>The server can't be reached: play with this device's save only.</summary>
+        public void PlayOffline()
+        {
+            offline = true;
+            if (GameManager.I != null) GameManager.I.OnSignedIn(null, null);
         }
 
         // ------------------------------------------------------------------ friends
@@ -256,10 +298,19 @@ namespace MonsterMindClone
         /// <summary>Ask for your town to be uploaded (at most every 30 seconds).</summary>
         public void QueueUpload() { uploadQueued = true; }
 
-        async void Upload()
+        async void Upload() { await UploadAsync(); }
+
+        async Task UploadAsync()
         {
             var gm = GameManager.I;
-            if (gm == null || gm.home == null || gm.state == null) return;
+            if (gm == null || gm.home == null || gm.state == null || Tutorial.Active) return;
+            var auth = AuthenticationService.Instance;
+            if (!auth.IsSignedIn || gm.state.ownerId != auth.PlayerId) return;   // never write one account's world into another
+            try
+            {
+                await CloudSaveService.Instance.Data.Player.SaveAsync(new Dictionary<string, object> { { SaveKey, JsonUtility.ToJson(gm.state) } });
+            }
+            catch (Exception e) { Debug.LogWarning("[Online] save upload failed: " + e.Message); }
             var t = new OnlineTown { owner = friendName, townName = gm.state.townName, level = gm.state.level, buildings = gm.home.Serialize() };
             try
             {

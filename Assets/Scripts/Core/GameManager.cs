@@ -65,37 +65,97 @@ namespace MonsterMindClone
             Application.runInBackground = true;   // keep ticking when the window loses focus (browsers still throttle; CatchUpRealTime covers that)
             SetupScene();
 
-            state = PlayerState.Load();
-            bool newGame = state == null || state.buildings.Count == 0 || state.tutorial == 1; // quitting mid-tutorial restarts it
-            if (!newGame)
+            // Nothing loads until you've logged in (see Online): your world lives on the server, so a fresh browser
+            // or computer picks up where you left off instead of starting the tutorial over it.
+            // behind the login screen: the default starting town, just to look at (nothing runs on it)
+            preview = Town.CreateStarterHome();
+            preview.SetArea(StartLand);
+            cam.Focus(preview);
+            ui = gameObject.AddComponent<GameUI>();
+            gameObject.AddComponent<Online>();
+        }
+
+        Town preview;
+
+        /// <summary>Called by Online once you're signed in (playerId) with your cloud save (null if you have none),
+        /// or with playerId null for "play offline". Picks the right save and builds the world.</summary>
+        public void OnSignedIn(PlayerState cloud, string playerId)
+        {
+            var local = PlayerState.Load();
+            bool localIsMine = local != null && (string.IsNullOrEmpty(local.ownerId) || local.ownerId == playerId || playerId == null);
+            PlayerState pick;
+            if (playerId == null) pick = local;                                   // offline: this device's save
+            else if (cloud != null)
             {
-                foreach (var mc in state.monsters) mc.id = Catalog.ResolveId(mc.id);
-                float offline = state.OfflineSeconds();
-                home = new Town("Home", 30, true);
-                home.Deserialize(state.buildings, offline);
-                if (home.townHall == null) { home.Dispose(); home = Town.CreateStarterHome(); }
-                home.SetSign(state.townName, false);
-                if (offline > 60) Toast("Welcome back! Your shops kept earning while you were away.");
+                // this device's copy wins only if it's yours, newer (not uploaded yet) and past the tutorial
+                bool localNewer = localIsMine && local.ownerId == playerId && local.tutorial != 1 && local.lastSaveTicks > cloud.lastSaveTicks;
+                pick = localNewer ? local : cloud;
             }
-            else
-            {
-                state = new PlayerState { tutorial = 1 };
-                home = Town.CreateStarterHome();
-            }
+            else pick = localIsMine ? local : null;                               // first login: bring this device's town along
+            if (pick != null && playerId != null) pick.ownerId = playerId;
+            if (preview != null) { preview.Dispose(); preview = null; }
+
+            if (home == null) Boot(pick);
+            else ReloadWorld(pick);
+            if (state != null && playerId != null) state.ownerId = playerId;
+            Save();
+        }
+
+        static bool IsNewGame(PlayerState s) { return s == null || s.buildings.Count == 0 || s.tutorial == 1; }   // quitting mid-tutorial restarts it
+
+        Town BuildHome(PlayerState s, bool newGame)
+        {
+            if (newGame) return Town.CreateStarterHome();
+            foreach (var mc in s.monsters) mc.id = Catalog.ResolveId(mc.id);
+            float offline = s.OfflineSeconds();
+            var t = new Town("Home", 30, true);
+            t.Deserialize(s.buildings, offline);
+            if (t.townHall == null) { t.Dispose(); return Town.CreateStarterHome(); }
+            t.SetSign(s.townName, false);
+            if (offline > 60) Toast("Welcome back! Your shops kept earning while you were away.");
+            return t;
+        }
+
+        void Boot(PlayerState s)
+        {
+            bool newGame = IsNewGame(s);
+            state = newGame ? new PlayerState { tutorial = 1, ownerId = s != null ? s.ownerId : null } : s;
+            home = BuildHome(state, newGame);
 
             // drop anything in the save that isn't in the game any more (e.g. a monster that was taken out)
             state.monsters.RemoveAll(m => Catalog.Monster(m.id) == null);
             ApplyLand();
             build = gameObject.AddComponent<BuildController>();
             attack = gameObject.AddComponent<AttackController>();
-            ui = gameObject.AddComponent<GameUI>();
             gameObject.AddComponent<Tutorial>();
             music = gameObject.AddComponent<MusicPlayer>();
             gameObject.AddComponent<Ambient>();
             gameObject.AddComponent<TouchInput>();
             gameObject.AddComponent<Highlighter>();
             gameObject.AddComponent<Ghoster>();
-            gameObject.AddComponent<Online>();
+            cam.Focus(home);
+            if (newGame) Tutorial.I.Begin();
+        }
+
+        /// <summary>Logged in as someone (else) after logging out: swap the whole world for theirs.</summary>
+        void ReloadWorld(PlayerState s)
+        {
+            pickups.Clear();
+            signEditing = false;
+            if (mode == GameMode.Attack) { attack.finished = true; EndAttack(); }
+            if (mode == GameMode.Map) CloseMap();
+            mode = GameMode.Home;
+            for (int i = monsters.Count - 1; i >= 0; i--) if (monsters[i] != null) Destroy(monsters[i].gameObject);
+            monsters.Clear();
+            raidActive = false;
+            selected = null;
+            build.Cancel();
+            home.Dispose();
+            bool newGame = IsNewGame(s);
+            state = newGame ? new PlayerState { tutorial = 1, ownerId = s != null ? s.ownerId : null } : s;
+            home = BuildHome(state, newGame);
+            state.monsters.RemoveAll(m => Catalog.Monster(m.id) == null);
+            ApplyLand();
             cam.Focus(home);
             if (newGame) Tutorial.I.Begin();
         }
@@ -179,6 +239,7 @@ namespace MonsterMindClone
 
         void Update()
         {
+            if (home == null) return;   // still on the login screen
             CatchUpRealTime();
             // floating text lifetime
             for (int i = floats.Count - 1; i >= 0; i--)
@@ -659,7 +720,7 @@ namespace MonsterMindClone
         // ================= town sign typing =================
         public bool signEditing;
         /// <summary>A text box has the keyboard (town sign, login, add friend): keys shouldn't pan the camera.</summary>
-        public bool Typing { get { return signEditing || (Online.I != null && Online.I.typing); } }
+        public bool Typing { get { return signEditing || home == null || (Online.I != null && (Online.I.typing || Online.I.NeedsLogin)); } }
 
         public void BeginSignEdit()
         {
@@ -757,7 +818,8 @@ namespace MonsterMindClone
             monsters.Clear();
             raidActive = false;
             home.Dispose();
-            state = new PlayerState { tutorial = 1 };
+            string owner = state != null ? state.ownerId : null;
+            state = new PlayerState { tutorial = 1, ownerId = owner };
             home = Town.CreateStarterHome();
             ApplyLand();
             selected = null;
@@ -768,8 +830,10 @@ namespace MonsterMindClone
 
         // ---------- land ----------
         public const int StartLand = 15, LandStep = 4, LandPrice = 1000000, LandPriceCredits = 29 /* from the original screenshot */;
-        public int LandSize { get { return Mathf.Min(home != null ? home.size : 30, StartLand + LandStep * state.landExpansions); } }
-        public bool CanExpandLand { get { return home != null && LandSize < home.size; } }
+        // One expansion only, and it adds two rings of land on every side at once (15x15 -> 19x19).
+        public const int MaxLandExpansions = 1;
+        public int LandSize { get { return Mathf.Min(home != null ? home.size : 30, StartLand + LandStep * Mathf.Min(state.landExpansions, MaxLandExpansions)); } }
+        public bool CanExpandLand { get { return home != null && state.landExpansions < MaxLandExpansions && LandSize < home.size; } }
 
         void ApplyLand() { if (home != null) home.SetArea(LandSize); }
 

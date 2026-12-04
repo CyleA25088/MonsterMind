@@ -43,6 +43,7 @@ namespace MonsterMindClone
         public int level = 1;
         public float raidTimer = 240f;
         public long lastSaveTicks;
+        public string ownerId;      // the online account this save belongs to (so two accounts on one browser don't mix)
         public List<SavedBuilding> buildings = new List<SavedBuilding>();
         public List<MonsterCount> monsters = new List<MonsterCount>();
         public List<string> beatenTowns = new List<string>();
