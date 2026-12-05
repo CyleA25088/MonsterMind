@@ -70,7 +70,7 @@ namespace MonsterMindClone
                 if (dragging)
                 {
                     Vector2 d = mouse - lastMouse;
-                    float worldPerPixel = 2f * size / Screen.height;
+                    float worldPerPixel = 2f * cam.orthographicSize / Screen.height;
                     focus -= (right * d.x + fwd * d.y / Mathf.Sin(pitch * Mathf.Deg2Rad)) * worldPerPixel;
                 }
                 dragging = true;
@@ -85,7 +85,7 @@ namespace MonsterMindClone
                 if (td != Vector2.zero)
                 {
                     panning = false;
-                    float worldPerPixel = 2f * size / Screen.height;
+                    float worldPerPixel = 2f * cam.orthographicSize / Screen.height;
                     focus -= (right * td.x + fwd * td.y / Mathf.Sin(pitch * Mathf.Deg2Rad)) * worldPerPixel;
                 }
                 if (!Mathf.Approximately(TouchInput.PinchRatio, 1f))
@@ -102,7 +102,8 @@ namespace MonsterMindClone
             focus.z = Mathf.Clamp(focus.z, boundsMin.y - 2, boundsMax.y + 2);
             focus.y = 0;
 
-            cam.orthographicSize = size;
+            // a phone held upright sees much less side to side: pull back so the town still fits across
+            cam.orthographicSize = size * Mathf.Max(1f, 0.75f / Mathf.Max(0.1f, cam.aspect));
             transform.position = focus - transform.forward * 32f;
         }
 

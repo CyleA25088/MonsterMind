@@ -13,6 +13,7 @@ namespace MonsterMindClone
     public class GameUI : MonoBehaviour
     {
         const float RefH = 720f;
+        const float MinW = 880f;   // narrowest the UI can be laid out (tray 650 + the HOME/FRIENDS buttons beside it)
         float scale = 1f, W, H;
 
         // ---- palette (from the replica / original) ----
@@ -209,9 +210,15 @@ namespace MonsterMindClone
             if (!ready) Init();
             if (Event.current.type == EventType.Layout) InputShim.UiBlockers.Clear();
 
-            scale = Screen.height / RefH;
-            W = Screen.width / scale; H = RefH;
+            // Sized by the screen's height, but never so big that the shop tray + side buttons (about MinW wide)
+            // won't fit across: on a phone held upright the UI shrinks to fit the width and the extra height is
+            // just more room for the town.
+            scale = Mathf.Min(Screen.height / RefH, Screen.width / MinW);
+            W = Screen.width / scale; H = Screen.height / scale;
             GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1));
+
+            // phone held upright: cover everything with "turn your phone sideways"
+            if (PortraitPhone) { DrawRotateOverlay(); return; }
 
             // log in first: the default town sits blurred and dark behind the form, and nothing else runs or shows
             if (Online.I != null && Online.I.NeedsLogin) { DrawLoginScreen(); return; }
@@ -1106,7 +1113,40 @@ namespace MonsterMindClone
 
 #if UNITY_WEBGL && !UNITY_EDITOR
         [System.Runtime.InteropServices.DllImport("__Internal")] static extern void MM_ToggleFullscreen();
+        [System.Runtime.InteropServices.DllImport("__Internal")] static extern void MM_GoLandscape();
 #endif
+
+        /// <summary>A phone held upright: the game is landscape-only, so ask to turn it (and offer full screen +
+        /// sideways lock, which Android browsers allow).</summary>
+        bool PortraitPhone { get { return Application.isMobilePlatform && Screen.height > Screen.width; } }
+
+        void DrawRotateOverlay()
+        {
+            var full = new Rect(0, 0, W, H);
+            Fill(full, Hex("16200F"));
+            float cx = W / 2, cy = H * 0.38f;
+            // a little phone turning sideways
+            var old = GUI.matrix;
+            float a = Mathf.Repeat(Time.unscaledTime, 2.4f);
+            float ang = a < 0.8f ? 0f : a < 1.4f ? Mathf.SmoothStep(0f, -90f, (a - 0.8f) / 0.6f) : -90f;
+            GUIUtility.RotateAroundPivot(ang, new Vector2(cx, cy) * scale);
+            Box(new Rect(cx - 55, cy - 95, 110, 190), Hex("2B2B2B"), Hex("F2C230"), 6, 16);
+            Fill(new Rect(cx - 44, cy - 78, 88, 150), Hex("8CC63F"), 4);
+            Fill(new Rect(cx - 12, cy + 78, 24, 6), Hex("F2C230"), 3);
+            GUI.matrix = old;
+
+            Text(new Rect(0, cy + 150, W, 50), "TURN YOUR PHONE SIDEWAYS", 34, Hex("F2C230"), TextAnchor.MiddleCenter, true, 2f);
+            Text(new Rect(40, cy + 200, W - 80, 60), "MONSTERMIND IS PLAYED IN LANDSCAPE.", 18, Color.white, TextAnchor.MiddleCenter, true, 1f, true);
+            var b = new Rect(cx - 170, cy + 280, 340, 70);
+            if (SmallButton(b, "TAP TO PLAY FULL SCREEN", Hex("3FA34D"), "rotate:full"))
+            {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                MM_GoLandscape();   // happens as your finger lifts (browsers need a real tap)
+#endif
+            }
+            var e = Event.current;
+            if (e.type == EventType.MouseDown || e.type == EventType.MouseUp || e.type == EventType.ScrollWheel) e.Use();
+        }
         /// <summary>In a web build, full screen goes through Plugins/WebGL/MonsterMindFullscreen.jslib (browsers are fussy).</summary>
         static void ToggleFullscreen()
         {
@@ -1433,9 +1473,9 @@ namespace MonsterMindClone
             int next = Mathf.Min(gm.home.size, gm.LandSize + GameManager.LandStep);
             Text(new Rect(r.x, r.y + 24, w, 20), next + "X" + next, 14, Ink, TextAnchor.MiddleCenter, true);
 
-            if (Pill(new Rect(r.x + 10, r.y + 48, w - 20, 22), BuyFill, BuyEdge, "coins", GameManager.LandPrice.ToString(), gm.state.coins >= GameManager.LandPrice, "expand:coins"))
+            if (Pill(new Rect(r.x + 10, r.y + 48, w - 20, 22), BuyFill, BuyEdge, "coins", gm.LandPrice.ToString(), gm.state.coins >= gm.LandPrice, "expand:coins"))
                 { if (gm.ExpandLand(false)) expandAsk = false; }
-            if (Pill(new Rect(r.x + 10, r.y + 74, w - 20, 22), MbFill, MbEdge, "money-check-dollar", GameManager.LandPriceCredits.ToString(), gm.state.bucks >= GameManager.LandPriceCredits, "expand:credits"))
+            if (Pill(new Rect(r.x + 10, r.y + 74, w - 20, 22), MbFill, MbEdge, "money-check-dollar", gm.LandPriceCredits.ToString(), gm.state.bucks >= gm.LandPriceCredits, "expand:credits"))
                 { if (gm.ExpandLand(true)) expandAsk = false; }
         }
 

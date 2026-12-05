@@ -120,7 +120,7 @@ namespace MonsterMindClone
         public static bool AllowsUi(string id)
         {
             if (!Active) return true;
-            if (id != null && (id.StartsWith("online:") || id.StartsWith("login:"))) return true;   // login / friends window always works
+            if (id != null && (id.StartsWith("online:") || id.StartsWith("login:") || id.StartsWith("rotate:"))) return true;   // login / friends window always works
             if (I.inIntro) return id == "btn:skipintro";
             if (I.CurrentPopup != null) return id == "btn:nice";
             if (id == "btn:skiptutorial" || id == "btn:gear" || (id != null && id.StartsWith("menu:"))) return true;

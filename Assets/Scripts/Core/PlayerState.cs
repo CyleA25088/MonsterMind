@@ -43,6 +43,7 @@ namespace MonsterMindClone
         public int level = 1;
         public float raidTimer = 240f;
         public long lastSaveTicks;
+        public int gridSize;        // home grid width this save was made on (0 = the old 30-wide grid)
         public string ownerId;      // the online account this save belongs to (so two accounts on one browser don't mix)
         public List<SavedBuilding> buildings = new List<SavedBuilding>();
         public List<MonsterCount> monsters = new List<MonsterCount>();

@@ -27,12 +27,13 @@ namespace MonsterMindClone
             cells = new Building[size, size];
             root = new GameObject("Town_" + name);
 
+            // home: the land you don't own yet looks just like the field around it (no grid, no darker patch)
             var ground = Placeholder.Prim(PrimitiveType.Cube, root.transform, new Vector3(size * 0.5f, -0.05f, size * 0.5f),
-                new Vector3(size, 0.1f, size), isHome ? Outskirts : Placeholder.Grass, "Ground");
+                new Vector3(size, 0.1f, size), isHome ? FieldColor : Placeholder.Grass, "Ground");
             ground.transform.SetAsFirstSibling();
             areaMin = 0; areaMax = size - 1;
             if (isHome) BuildAreaGround();
-            PlantScenery();
+            if (!isHome) PlantScenery();   // home plants its forest in SetArea, round the land you own
             SetSign(isHome ? "Blowout" : name, false);
         }
 
@@ -42,10 +43,15 @@ namespace MonsterMindClone
         /// building or buying land). Just decoration: nobody can click, build on or attack them. Same layout every
         /// time for the same town. The strip where the town sign stands is kept clear.
         /// </summary>
+        Transform sceneryHolder;
+
         void PlantScenery()
         {
+            if (sceneryHolder != null) Object.Destroy(sceneryHolder.gameObject);
             var holder = new GameObject("Scenery").transform;
             holder.SetParent(root.transform, false);
+            sceneryHolder = holder;
+            int lo = OuterLo, hi = OuterHi;     // keep clear of these cells (your land + what you can buy)
             int seed = size;
             foreach (char ch in name ?? "") seed = seed * 31 + ch;   // stable across runs/platforms (string.GetHashCode isn't)
             var rnd = new System.Random(seed);
@@ -62,12 +68,12 @@ namespace MonsterMindClone
             var batches = new Dictionary<Material, List<CombineInstance>>();
             var counts = new Dictionary<Material, int>();
 
-            for (int z = -Far; z < size + Far; z++)
-                for (int x = -Far; x < size + Far; x++)
+            for (int z = lo - Far; z <= hi + Far; z++)
+                for (int x = lo - Far; x <= hi + Far; x++)
                 {
-                    if (x >= -1 && x <= size && z >= -1 && z <= size) continue;          // keep a 1-cell gap round the grid
-                    if (z >= size && z <= size + 6 && Mathf.Abs(x + 0.5f - size * 0.5f) < 11f) continue;   // the town sign
-                    int gap = Mathf.Max(Mathf.Max(-x, x - size + 1), Mathf.Max(-z, z - size + 1));
+                    if (x >= lo - 1 && x <= hi + 1 && z >= lo - 1 && z <= hi + 1) continue;   // keep a 1-cell gap round it
+                    if (z >= hi + 1 && z <= hi + 7 && Mathf.Abs(x + 0.5f - size * 0.5f) < 11f) continue;   // the town sign
+                    int gap = Mathf.Max(Mathf.Max(lo - x, x - hi), Mathf.Max(lo - z, z - hi));
                     bool far = gap > Near;
                     if (far && (((x & 1) != 0) || ((z & 1) != 0))) continue;          // out there, one tree per 2x2
                     double keep = far ? 0.93 : Mathf.Min(0.92f, 0.3f + gap * 0.045f);   // thicker towards the outside
@@ -149,6 +155,7 @@ namespace MonsterMindClone
         // You can only build inside [areaMin, areaMax] (inclusive cells). The rest of the grid is darker "outskirts";
         // clicking it offers to buy more land (2 more cells on every side).
         public static readonly Color Outskirts = new Color(0.33f, 0.44f, 0.22f);
+        public static readonly Color FieldColor = new Color(0.37f, 0.49f, 0.26f);   // same as the big field under everything
         public int areaMin, areaMax;
         public int AreaSize { get { return areaMax - areaMin + 1; } }
         GameObject areaGround;
@@ -161,9 +168,16 @@ namespace MonsterMindClone
             areaSize = Mathf.Clamp(areaSize, 4, size);
             areaMin = (size - areaSize) / 2;
             areaMax = areaMin + areaSize - 1;
-            if (isHome) BuildAreaGround();
+            if (isHome) { BuildAreaGround(); PlantScenery(); }
             SetSign(signText ?? (isHome ? "Blowout" : name), false);
         }
+
+        /// <summary>Home: how many rings round your land can still be bought (and clicked): 2, or 0 when it's full size.</summary>
+        public int BuyRing { get { return isHome && AreaSize < size ? Mathf.Min(2, areaMin) : 0; } }
+        /// <summary>The cells scenery has to keep clear of: your land plus the ring you can buy (enemy towns: the whole grid).</summary>
+        int OuterLo { get { return isHome ? areaMin - BuyRing : 0; } }
+        int OuterHi { get { return isHome ? areaMax + BuyRing : size - 1; } }
+        float SignZ { get { return OuterHi + 1; } }
 
         void BuildAreaGround()
         {
@@ -183,7 +197,8 @@ namespace MonsterMindClone
             if (sign != null) Object.Destroy(sign);
             signText = text;
             // centred, standing beyond the far (+Z) edge of the whole grid, so it's never on land you could buy
-            sign = Placeholder.TownSign(root.transform, text, size * 0.5f, size, caret);
+            // just beyond the land you can buy, so it moves back as your town grows
+            sign = Placeholder.TownSign(root.transform, text, size * 0.5f, SignZ, caret);
         }
 
         /// <summary>Is this ground point on/behind the sign letters (click to edit)?</summary>
@@ -191,7 +206,7 @@ namespace MonsterMindClone
         {
             Vector3 l = world - root.transform.position;
             float half = Mathf.Max(3, (signText ?? "").Length) * Placeholder.SignSpacing * 0.5f + 1.5f;
-            float cx = size * 0.5f, edge = size;
+            float cx = size * 0.5f, edge = SignZ;
             return l.z > edge + 0.6f && l.z < edge + 7f && l.x > cx - half && l.x < cx + half;
         }
 
@@ -492,7 +507,7 @@ namespace MonsterMindClone
         /// </summary>
         public static Town CreateStarterHome()
         {
-            var t = new Town("Home", 30, true);
+            var t = new Town("Home", HomeSize, true);
             var road = Catalog.Building("road");
 
             // ---------- Town Hall ----------
@@ -529,7 +544,19 @@ namespace MonsterMindClone
         }
 
         /// <summary>How far the hand-made starter layout is shifted (the tutorial's cells use the same shift).</summary>
-        public const int StarterOX = 1, StarterOZ = 0;
+        // The home grid is the biggest the land can ever be (31x31). Land you own is centred in it; only the next
+        // two rings round it can be clicked to buy, and everything beyond is just scenery (forest, the sign).
+        // Old saves (30, 21 or 19 wide grids) are shifted so your land stays centred.
+        public const int HomeSize = 31;
+        /// <summary>How far to move a save's buildings (subtract from x and z) when it was made on a grid savedGridSize wide.</summary>
+        public static int GridShift(int savedGridSize, int land)
+        {
+            int from = savedGridSize <= 0 ? 30 : savedGridSize;
+            land = Mathf.Min(land, from);
+            return (from - land) / 2 - (HomeSize - land) / 2;
+        }
+        // the hand-made starter layout was drawn for the old 30-wide grid (+1 on x); slide it onto this one
+        public const int StarterOX = 1 + (HomeSize - 15) / 2 - 7, StarterOZ = 0 + (HomeSize - 15) / 2 - 7;
         static void Put(Town t, BuildingDef d, int x, int z) { t.Place(d, x + StarterOX, z + StarterOZ, true); }
 
         /// <summary>

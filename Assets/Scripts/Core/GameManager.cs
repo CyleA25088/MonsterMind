@@ -108,7 +108,15 @@ namespace MonsterMindClone
             if (newGame) return Town.CreateStarterHome();
             foreach (var mc in s.monsters) mc.id = Catalog.ResolveId(mc.id);
             float offline = s.OfflineSeconds();
-            var t = new Town("Home", 30, true);
+            if (s.gridSize != Town.HomeSize)
+            {
+                // made on the old 30-wide grid: slide everything onto the smaller one (same spot on your land)
+                int land = Mathf.Min(StartLand + LandStep * Mathf.Min(s.landExpansions, MaxLandExpansions), Town.HomeSize);
+                int sh = Town.GridShift(s.gridSize, land);
+                foreach (var b in s.buildings) { b.x -= sh; b.z -= sh; }
+                s.gridSize = Town.HomeSize;
+            }
+            var t = new Town("Home", Town.HomeSize, true);
             t.Deserialize(s.buildings, offline);
             if (t.townHall == null) { t.Dispose(); return Town.CreateStarterHome(); }
             t.SetSign(s.townName, false);
@@ -803,6 +811,7 @@ namespace MonsterMindClone
         {
             if (home == null) return;
             state.buildings = home.Serialize();
+            state.gridSize = home.size;
             state.Save();
             if (Online.I != null && !Tutorial.Active) Online.I.QueueUpload();   // friends see your latest town
         }
@@ -829,10 +838,15 @@ namespace MonsterMindClone
         }
 
         // ---------- land ----------
-        public const int StartLand = 15, LandStep = 4, LandPrice = 1000000, LandPriceCredits = 29 /* from the original screenshot */;
-        // One expansion only, and it adds two rings of land on every side at once (15x15 -> 19x19).
-        public const int MaxLandExpansions = 1;
-        public int LandSize { get { return Mathf.Min(home != null ? home.size : 30, StartLand + LandStep * Mathf.Min(state.landExpansions, MaxLandExpansions)); } }
+        // Land starts 15x15 and each expansion adds two rings on every side: 15 -> 19 -> 23 -> 27 -> 31 (the max).
+        // The last one costs what the original showed (1,000,000 / 29); the earlier ones are cheaper (EST).
+        public const int StartLand = 15, LandStep = 4;
+        public const int MaxLandExpansions = 4;
+        static readonly int[] LandPrices = { 100000 /* EST */, 250000 /* EST */, 500000 /* EST */, 1000000 };
+        static readonly int[] LandPricesCredits = { 8 /* EST */, 14 /* EST */, 20 /* EST */, 29 };
+        public int LandPrice { get { return LandPrices[Mathf.Clamp(state.landExpansions, 0, LandPrices.Length - 1)]; } }
+        public int LandPriceCredits { get { return LandPricesCredits[Mathf.Clamp(state.landExpansions, 0, LandPricesCredits.Length - 1)]; } }
+        public int LandSize { get { return Mathf.Min(home != null ? home.size : Town.HomeSize, StartLand + LandStep * Mathf.Min(state.landExpansions, MaxLandExpansions)); } }
         public bool CanExpandLand { get { return home != null && state.landExpansions < MaxLandExpansions && LandSize < home.size; } }
 
         void ApplyLand() { if (home != null) home.SetArea(LandSize); }
