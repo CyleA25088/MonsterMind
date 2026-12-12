@@ -1,70 +1,113 @@
-# MonsterMind (Unity Clone)
+# MonsterMind Unity Clone
 
-A fan-made Unity recreation of **MonsterMind**, the BioWare/EA Facebook game that was shut down in 2014. You build and run your own isometric town, buy monsters, and smash enemy towns on a world map. Monsters also raid your town, so you have to defend it and repair the damage afterwards.
+## Team Members
 
-The game rules were reconstructed from a gameplay recording, the original creator's notes, and building stats transcribed from screenshots.
+* Cole Popejoy
+* Cyle Andrews
+* Jacob Barney 
+* Rylan Hoogland 
 
-**What's built so far**
+## Software Description
 
-* Grid-based town building around a Town Hall
-* Road connectivity (anything not connected to the Town Hall goes offline)
-* Population system: houses raise it, shops and defenses lower it, and buildings go offline when it drops below zero
-* Cash-or-Monsterbucks pricing, timed construction, and shop income you collect by clicking
-* Raids, bombs, and the B1 Missile defense
-* World map and lane-based monster attacks with objectives
-* The full intro tutorial
-* Save/load
-* MonsterMind-style UI and shape-built 1950s placeholder art with editable prefabs
-* Multiplayer
-* mobile compatability
-* 
+A fan-made Unity recreation of **MonsterMind**, the Facebook game that was shut down in 2014. Players build and run an isometric town around a Town Hall, buy monsters, and smash enemy towns on a world map before a timer runs out. Monsters also raid the player's town, so defenses and repairs matter.
+
+The rules were reconstructed from a gameplay recording, the original creator's notes, and building stats transcribed from screenshots. Some stats were cropped in those screenshots, so the code estimates them and marks them `// EST` in `Catalog.cs`.
+
 ## Instructions for Build and Use
 
-Steps to build and/or run the software:
+Build and run:
 
 1. Install [Unity Hub](https://unity.com/download) and the **Unity 6.6** editor.
-2. Clone this repository:
-   `git clone https://github.com/CyleA25088/MonsterMind.git`
-3. In Unity Hub, choose **Add > Add project from disk** and select the cloned folder.
-4. Open the project and let Unity finish importing assets.
-5. Open the main scene from the Project window.
-6. Press **Play** to run in the editor, or use **File > Build Settings** to build a Windows standalone player.
+2. Clone the repository: `git clone https://github.com/CyleA25088/MonsterMind.git`
+3. In Unity Hub choose **Add > Add project from disk** and select the cloned folder.
+4. Open the project and let Unity finish importing.
+5. Open the main scene (TODO: scene name/path) and press **Play**, or use **File > Build Settings** to build a Windows player.
 
-Instructions for using the software:
+Play:
 
-1. Start the game and follow the tutorial. Click only where the arrows point.
-2. Build roads so every building connects to the Town Hall. Disconnected buildings are drawn dark and are offline.
-3. Build houses to raise population before adding shops or defenses. If population goes negative, the newest shops and defenses go offline.
-4. Click shops to collect their coins, and spend coins or Monsterbucks in the build tray (featured, residential, commercial, defense, roads & decorations, bombs, monsters).
-5. Open the World Map, pick an enemy town, and read its objective.
-6. Release monsters from outside the town along any row or column. They walk in a straight line and smash everything in their lane. The timer starts when the first monster is launched.
-7. After raids on your own town, repair the damage. Repairing restores population and brings offline buildings back online.
+1. Follow the tutorial and click only where the arrows point.
+2. Connect every building to the Town Hall by road. Disconnected buildings go offline.
+3. Build houses first. Shops and defenses use population, and when it goes negative the newest ones go offline.
+4. Collect coins from shops and buy items with coins or Monsterbucks.
+5. Pick an enemy town on the World Map and release monsters from outside the town along any row or column. They walk in a straight line and smash everything in their lane.
+6. Repair raid damage afterwards.
 
-Editing art: placeholder art lives in `Resources/MonsterMindArt/<id>` as editable prefabs, and there is a **MonsterMind** menu in the Unity editor for working with them.
+## Architecture
 
-## Development Environment
+Unity 6.6 project (C#, Windows). All game code is in `Assets/Scripts`. The main systems are:
 
-To recreate the development environment, you need the following software and/or libraries with the specified versions:
+* **Town grid and building:** isometric grid, placement rules, and the build tray.
+* **Road connectivity:** determines which buildings are connected to the Town Hall and which are offline. If the Town Hall is destroyed, everything in that town goes offline.
+* **Population:** updates live as buildings are built, smashed, or repaired, and takes shops and defenses offline when it is negative.
+* **Catalog:** `Catalog.cs` holds item data (costs, build times, income, HP, damage), with estimated values marked `// EST`.
+* **Economy:** cash-or-Monsterbucks pricing, construction timers, and timed shop income.
+* **Combat:** raids on the player's town, bombs, the B1 Missile, and lane-based monster attacks with objectives and a results screen.
+* **World map:** enemy towns and missions.
+* **Tutorial:** the scripted intro sequence.
+* **Save/load.**
+* **UI and art:** MonsterMind-style UI, with shape-built placeholder art as editable prefabs in `Resources/MonsterMindArt/<id>` (editor menu: **MonsterMind**).
 
-* Unity 6.6
-* Windows (the project was developed and tested on Windows)
-* C# (scripts are in `Assets/Scripts`)
-* A code editor such as Visual Studio or VS Code (optional)
+TODO: add a diagram or list of the key classes if your instructor expects one.
 
-Note: some building stats were cropped in the source screenshots. Those values are estimates marked `// EST` in `Catalog.cs`.
+## Software Features
+
+- [x] Grid-based town building
+- [x] Road connectivity and offline buildings
+- [x] Population with live offline staffing
+- [x] Cash-or-Monsterbucks pricing
+- [x] Construction timers and shop income
+- [x] Raids on the player's town, bombs, and the B1 Missile
+- [x] World map
+- [x] Lane-based monster attacks with objectives
+- [x] Full intro tutorial
+- [x] Save/load
+- [x] MonsterMind-style UI with editable prefabs
+- [x] XP, Monsterbucks, and collectable drops
+- [x] Friends
+- [ ] Real time defnece against other players
+- [ ] Missions beyond the tutorial mission
+- [ ] leaderboards
+- [ ] proper 3D art
+- [ ] Confirmed values to replace the `// EST` stats
+
+## Team Communication
+
+Text messages and in person communcation
+
+## Team Responsibilities
+
+| Team Member | Responsibilities |
+|---|---|
+| Cole Popejoy | Made first draft, updated UI, reworked the building moment system, full screen mode and combat system |
+| Jacob Barney | Population control, population build activation logic, road logic, road-inactive building logic |
+| Ryan Hoogland |  Art Work, early multiplayer implimetation, Maintained presientations |
+| Cyle Andrews | Project lead, maintained github project and schedualing, disitributed jobs, directed focus, reengeneered the game into differnt engine, overhalled the code base, added tutorial and world |
+## Reflections
+
+*Draft findings. Replace with the results of your retrospective meeting.*
+
+**What the team learned**
+
+* Sometimes after building a project, one finds out that the code stack is not the best for the use case.
+* How to structure a large Unity project with many interacting systems.
+* Rebuilding game rules from video and screenshots takes careful verification.
+* Placeholder art made it possible to test gameplay before real assets existed.
+* Save/load and live-updating systems need to be designed early, not added later.
+
+**What can be improved**
+
+* Break work into smaller tasks and review code more regularly.
+
+**Future plans for this project**
+
+* Add XP, Monsterbucks, and collectable drops.
+* Add more missions beyond the tutorial.
+* Add friends and leaderboards.
+* performace
+* multiplayer
+* Replace placeholder art with real 3D art and replace the `// EST` values.
 
 ## Useful Websites to Learn More
 
-I found these websites useful in developing this software:
-
 * [Unity Manual](https://docs.unity3d.com/Manual/index.html)
 * [Unity Scripting API](https://docs.unity3d.com/ScriptReference/index.html)
-* [Unity Hub download](https://unity.com/download)
-
-## Future Work
-
-The following items I plan to fix, improve, and/or add to this project in the future:
-
-* [ ] Missions beyond the tutorial mission
-* [ ] Replace some buildings with accurate 3D shapes
-* [ ] Replace the `// EST` values in `Catalog.cs` with confirmed stats
